@@ -1425,13 +1425,18 @@ export function createAdminConsole({ configPath, store = null, portal = null, pu
     if (/\s|["']/.test(provider)) fail('Provider slug cannot contain spaces or quotes.');
     const model = text(b.model, 'Default model', { required: false, max: 200 });
     if (/\s|["']/.test(model)) fail('Default model cannot contain spaces or quotes.');
-    const apiKeyHelper = text(b.apiKeyHelper, 'Token helper command', { required: false, max: 500 });
-    const rawOauthIssuer = String(b.oauthIssuer ?? '').trim();
-    const oauthIssuer = rawOauthIssuer ? httpsUrl(rawOauthIssuer, 'OAuth issuer', 'https://login.example.com') : '';
-    const oauthClientId = text(b.oauthClientId, 'OAuth client ID', { required: false, max: 200 });
-    const oauthScopes = text(b.oauthScopes, 'OAuth scopes', { required: false, max: 200 });
-    if (oauthScopes && (!/^[\x21-\x7e]+( [\x21-\x7e]+)*$/.test(oauthScopes) || /["\\]/.test(oauthScopes))) {
-      fail('OAuth scopes must be one or more scope names split by single spaces, without quotes.');
+    const apiKeyHelper = authPattern === 'jwt' || authPattern === 'oauth'
+      ? text(b.apiKeyHelper, 'Token helper command', { required: false, max: 500 })
+      : '';
+    let oauthIssuer = '', oauthClientId = '', oauthScopes = '';
+    if (authPattern === 'oauth') {
+      const rawOauthIssuer = String(b.oauthIssuer ?? '').trim();
+      oauthIssuer = rawOauthIssuer ? httpsUrl(rawOauthIssuer, 'OAuth issuer', 'https://login.example.com') : '';
+      oauthClientId = text(b.oauthClientId, 'OAuth client ID', { required: false, max: 200 });
+      oauthScopes = text(b.oauthScopes, 'OAuth scopes', { required: false, max: 200 });
+      if (oauthScopes && (!/^[\x21-\x7e]+( [\x21-\x7e]+)*$/.test(oauthScopes) || /["\\]/.test(oauthScopes))) {
+        fail('OAuth scopes must be one or more scope names split by single spaces, without quotes.');
+      }
     }
     next.claudeCode = { enabled: true, authPattern, provider, model, apiKeyHelper, oauthIssuer, oauthClientId, oauthScopes };
     save(next);

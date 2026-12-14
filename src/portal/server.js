@@ -154,12 +154,21 @@ export function createApp(env = process.env, opts = {}) {
       throw new Error('CLAUDE_CODE_OAUTH_ISSUER must be an https:// URL (http:// is allowed only for localhost) with no user name or password');
     }
   }
+  if (env.CLAUDE_CODE_PROVIDER && /\s/.test(env.CLAUDE_CODE_PROVIDER)) {
+    throw new Error('CLAUDE_CODE_PROVIDER cannot contain whitespace');
+  }
+  if (env.CLAUDE_CODE_MODEL && /\s/.test(env.CLAUDE_CODE_MODEL)) {
+    throw new Error('CLAUDE_CODE_MODEL cannot contain whitespace');
+  }
+  if (env.CLAUDE_CODE_OAUTH_SCOPES && !/^[\x21-\x7e]+( [\x21-\x7e]+)*$/.test(env.CLAUDE_CODE_OAUTH_SCOPES)) {
+    throw new Error('CLAUDE_CODE_OAUTH_SCOPES must be scope names split by single spaces');
+  }
   const claudeCode = CLAUDE_CODE_AUTH_PATTERNS.includes(ccAuth) ? {
     authPattern: ccAuth,
     baseUrl: trim(env.GATEWAY_URL).replace(/\/v1$/, ''),
     provider: env.CLAUDE_CODE_PROVIDER || null,
     model: env.CLAUDE_CODE_MODEL || null,
-    apiKeyHelper: env.CLAUDE_CODE_API_KEY_HELPER || null,
+    apiKeyHelper: ccAuth === 'jwt' || ccAuth === 'oauth' ? (env.CLAUDE_CODE_API_KEY_HELPER || null) : null,
     oauth: ccAuth === 'oauth' ? {
       issuer: trim(env.CLAUDE_CODE_OAUTH_ISSUER || env.OIDC_ISSUER || '') || null,
       clientId: env.CLAUDE_CODE_OAUTH_CLIENT_ID || null,

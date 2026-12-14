@@ -314,6 +314,24 @@ test('GET /api/setup exposes claudeCode defaults and POST /api/settings/claude-c
   assert.equal(env.CLAUDE_CODE_OAUTH_SCOPES, 'openid completions.write');
   assert.equal(env.CLAUDE_CODE_API_KEY_HELPER, '~/.local/bin/sso-token.sh');
 
+  // Switching from oauth to api_key ignores and clears stale/invalid hidden fields
+  const rSwitchApiKey = await adminApi('POST', '/api/settings/claude-code', {
+    enabled: true,
+    authPattern: 'api_key',
+    provider: '@anthropic-prod',
+    model: 'claude-sonnet-4-20250514',
+    apiKeyHelper: "echo 'stale-invalid'",
+    oauthIssuer: 'http://stale-invalid',
+    oauthClientId: 'stale-client',
+    oauthScopes: 'bad  scopes',
+  });
+  assert.equal(rSwitchApiKey.status, 200);
+  assert.equal(rSwitchApiKey.body.claudeCode.authPattern, 'api_key');
+  assert.equal(rSwitchApiKey.body.claudeCode.apiKeyHelper, '');
+  assert.equal(rSwitchApiKey.body.claudeCode.oauthIssuer, '');
+  assert.equal(rSwitchApiKey.body.claudeCode.oauthClientId, '');
+  assert.equal(rSwitchApiKey.body.claudeCode.oauthScopes, '');
+
   // Disable resets to defaults and omits env vars
   const rOff = await adminApi('POST', '/api/settings/claude-code', { enabled: false });
   assert.equal(rOff.status, 200);
@@ -371,6 +389,12 @@ test('createApp rejects invalid CLAUDE_CODE_AUTH and invalid CLAUDE_CODE_OAUTH_I
   assert.throws(() => createApp({ ...baseEnv, CLAUDE_CODE_AUTH: 'oauth', CLAUDE_CODE_OAUTH_ISSUER: 'http://sso.example.com' }), /CLAUDE_CODE_OAUTH_ISSUER must be an https:\/\//);
   assert.throws(() => createApp({ ...baseEnv, CLAUDE_CODE_AUTH: 'oauth', CLAUDE_CODE_OAUTH_ISSUER: 'not-a-url' }), /CLAUDE_CODE_OAUTH_ISSUER must be an https:\/\//);
   assert.throws(() => createApp({ ...baseEnv, CLAUDE_CODE_AUTH: 'oauth', CLAUDE_CODE_OAUTH_ISSUER: 'https://u:p@sso.example.com' }), /CLAUDE_CODE_OAUTH_ISSUER must be an https:\/\//);
+  assert.throws(() => createApp({ ...baseEnv, CLAUDE_CODE_AUTH: 'oauth', CLAUDE_CODE_OAUTH_SCOPES: 'openid  extra-space' }), /CLAUDE_CODE_OAUTH_SCOPES must be scope names split by single spaces/);
+  assert.throws(() => createApp({ ...baseEnv, CLAUDE_CODE_AUTH: 'oauth', CLAUDE_CODE_OAUTH_SCOPES: 'openid\nwrite' }), /CLAUDE_CODE_OAUTH_SCOPES must be scope names split by single spaces/);
+  assert.throws(() => createApp({ ...baseEnv, CLAUDE_CODE_AUTH: 'api_key', CLAUDE_CODE_PROVIDER: 'bad provider' }), /CLAUDE_CODE_PROVIDER cannot contain whitespace/);
+  assert.throws(() => createApp({ ...baseEnv, CLAUDE_CODE_AUTH: 'api_key', CLAUDE_CODE_PROVIDER: 'bad\nprovider' }), /CLAUDE_CODE_PROVIDER cannot contain whitespace/);
+  assert.throws(() => createApp({ ...baseEnv, CLAUDE_CODE_AUTH: 'api_key', CLAUDE_CODE_MODEL: 'bad model' }), /CLAUDE_CODE_MODEL cannot contain whitespace/);
+  assert.throws(() => createApp({ ...baseEnv, CLAUDE_CODE_AUTH: 'api_key', CLAUDE_CODE_MODEL: 'bad\nmodel' }), /CLAUDE_CODE_MODEL cannot contain whitespace/);
   // Loopback http issuer is allowed for local dev
   assert.ok(createApp({ ...baseEnv, CLAUDE_CODE_AUTH: 'oauth', CLAUDE_CODE_OAUTH_ISSUER: 'http://localhost:8180/realms/demo' }));
 });
@@ -391,6 +415,7 @@ test('GET /api/me serves config.claudeCode for api_key, jwt, and oauth (with bas
     CLAUDE_CODE_AUTH: 'api_key',
     CLAUDE_CODE_PROVIDER: '@anthropic-prod',
     CLAUDE_CODE_MODEL: 'claude-sonnet-4-20250514',
+    CLAUDE_CODE_API_KEY_HELPER: '~/.local/bin/ignored-for-api-key.sh',
   });
   assert.equal(rApiKey.status, 200);
   assert.deepEqual(rApiKey.body.config.claudeCode, {

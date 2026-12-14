@@ -137,7 +137,12 @@ const CLAUDE_CODE_DESC = {
   jwt: 'Connect Claude Code to AI Gateway with a short-lived token from your company sign-in.',
   oauth: 'Connect Claude Code to AI Gateway with OAuth / SSO.',
 };
-const exportShellValue = v => (v.includes('\n') ? `$'${v.replace(/\n/g, '\\n')}'` : `'${v}'`);
+const exportShellValue = v => {
+  const s = String(v);
+  return s.includes('\n')
+    ? `$'${s.replaceAll('\\', '\\\\').replaceAll("'", "\\'").replaceAll('\n', '\\n')}'`
+    : `'${s.replaceAll("'", "'\\''")}'`;
+};
 
 const ClaudeCodeSection = ({ ws, me, catalog }) => {
   const { config } = me;
@@ -163,10 +168,10 @@ const ClaudeCodeSection = ({ ws, me, catalog }) => {
     if (model) { env.ANTHROPIC_MODEL = model; settings.model = model; }
     settings.env = env;
     cmd = [
-      `export ANTHROPIC_BASE_URL='${baseUrl}'`,
+      `export ANTHROPIC_BASE_URL=${exportShellValue(baseUrl)}`,
       "export ANTHROPIC_AUTH_TOKEN='YOUR_API_KEY'",
       `export ANTHROPIC_CUSTOM_HEADERS=${exportShellValue(env.ANTHROPIC_CUSTOM_HEADERS)}`,
-      ...(model ? [`export ANTHROPIC_MODEL='${model}'`] : []),
+      ...(model ? [`export ANTHROPIC_MODEL=${exportShellValue(model)}`] : []),
       'claude',
     ].join('\n');
     highlight = ['YOUR_API_KEY'];
@@ -186,10 +191,10 @@ const ClaudeCodeSection = ({ ws, me, catalog }) => {
       if (model) { env.ANTHROPIC_MODEL = model; settings.model = model; }
       settings.env = env;
       cmd = [
-        `export ANTHROPIC_BASE_URL='${baseUrl}'`,
+        `export ANTHROPIC_BASE_URL=${exportShellValue(baseUrl)}`,
         "export ANTHROPIC_AUTH_TOKEN='YOUR_TOKEN'",
         `export ANTHROPIC_CUSTOM_HEADERS=${exportShellValue(env.ANTHROPIC_CUSTOM_HEADERS)}`,
-        ...(model ? [`export ANTHROPIC_MODEL='${model}'`] : []),
+        ...(model ? [`export ANTHROPIC_MODEL=${exportShellValue(model)}`] : []),
         'claude',
       ].join('\n');
       highlight = ['YOUR_TOKEN'];
@@ -205,10 +210,10 @@ const ClaudeCodeSection = ({ ws, me, catalog }) => {
     env.ANTHROPIC_CUSTOM_HEADERS = customHeaders.join('\n');
     if (model) { env.ANTHROPIC_MODEL = model; settings.model = model; }
     settings.env = env;
-    cmd = [
-      `export ANTHROPIC_BASE_URL='${baseUrl}'`,
+    cmd = cc.apiKeyHelper ? 'claude' : [
+      `export ANTHROPIC_BASE_URL=${exportShellValue(baseUrl)}`,
       `export ANTHROPIC_CUSTOM_HEADERS=${exportShellValue(env.ANTHROPIC_CUSTOM_HEADERS)}`,
-      ...(model ? [`export ANTHROPIC_MODEL='${model}'`] : []),
+      ...(model ? [`export ANTHROPIC_MODEL=${exportShellValue(model)}`] : []),
       'claude',
     ].join('\n');
     oauthRows = [
