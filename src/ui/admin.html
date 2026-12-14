@@ -666,6 +666,115 @@ const SessionsSection = ({ setupInfo }) => {
   );
 };
 
+/* ── Claude Code settings (auth pattern for Getting started in the user portal) ── */
+const CLAUDE_CODE_PATTERNS = [
+  { value: 'api_key', label: 'API key' },
+  { value: 'jwt', label: 'JWT' },
+  { value: 'oauth', label: 'OAuth / SSO' },
+];
+const CLAUDE_CODE_EMPTY = {
+  enabled: false,
+  authPattern: 'api_key',
+  provider: '',
+  model: '',
+  apiKeyHelper: '',
+  oauthIssuer: '',
+  oauthClientId: '',
+  oauthScopes: '',
+};
+const ClaudeCodeSettingsSection = ({ me, setupInfo }) => {
+  const saved = { ...CLAUDE_CODE_EMPTY, ...(setupInfo.data?.values?.claudeCode || {}) };
+  const [enabled, setEnabled] = useState(saved.enabled);
+  const [authPattern, setAuthPattern] = useState(saved.authPattern);
+  const [provider, setProvider] = useState(saved.provider);
+  const [model, setModel] = useState(saved.model);
+  const [apiKeyHelper, setApiKeyHelper] = useState(saved.apiKeyHelper);
+  const [oauthIssuer, setOauthIssuer] = useState(saved.oauthIssuer);
+  const [oauthClientId, setOauthClientId] = useState(saved.oauthClientId);
+  const [oauthScopes, setOauthScopes] = useState(saved.oauthScopes);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState(null);
+  useEffect(() => {
+    setEnabled(saved.enabled);
+    setAuthPattern(saved.authPattern);
+    setProvider(saved.provider);
+    setModel(saved.model);
+    setApiKeyHelper(saved.apiKeyHelper);
+    setOauthIssuer(saved.oauthIssuer);
+    setOauthClientId(saved.oauthClientId);
+    setOauthScopes(saved.oauthScopes);
+  }, [saved.enabled, saved.authPattern, saved.provider, saved.model, saved.apiKeyHelper, saved.oauthIssuer, saved.oauthClientId, saved.oauthScopes]);
+  const save = async () => {
+    setBusy(true); setNotice(null);
+    const r = await post('api/settings/claude-code', {
+      enabled,
+      authPattern,
+      provider: provider.trim(),
+      model: model.trim(),
+      apiKeyHelper: apiKeyHelper.trim(),
+      oauthIssuer: oauthIssuer.trim(),
+      oauthClientId: oauthClientId.trim(),
+      oauthScopes: oauthScopes.trim(),
+    });
+    setBusy(false);
+    if (!r.ok) return setNotice({ tone: 'danger', text: r.error });
+    const apply = me?.managed ? 'Publish the user portal to apply.' : 'Redeploy the user portal to apply.';
+    setNotice({ tone: 'success', text: enabled ? `Saved. ${apply}` : `Turned off Claude Code instructions. ${apply}` });
+    setupInfo.reload();
+  };
+  return (
+    <Section title="Claude Code"
+      description="Choose how developers authenticate Claude Code with AI Gateway. Shown on Getting started in the user portal.">
+      <div className="decisions-form">
+        {notice && <Alert tone={notice.tone}>{notice.text}</Alert>}
+        <Switch checked={enabled} onChange={setEnabled} label={enabled ? 'Enabled' : 'Disabled'} aria-label="Enable Claude Code" />
+        {enabled && (
+          <>
+            <Field label="Auth pattern">
+              <Segmented aria-label="Auth pattern" value={authPattern} onChange={setAuthPattern} options={CLAUDE_CODE_PATTERNS} />
+            </Field>
+            <Field label="Provider slug" optional help="For example @anthropic-prod or @bedrock-prod.">
+              <Input value={provider} mono onChange={setProvider} placeholder="@anthropic-prod" />
+            </Field>
+            <Field label="Default model" optional help="For example claude-sonnet-4-20250514. Leaves the workspace catalog model as default when empty.">
+              <Input value={model} mono onChange={setModel} placeholder="claude-sonnet-4-20250514" />
+            </Field>
+            {authPattern === 'jwt' && (
+              <>
+                <Field label="Token helper command" optional help="Optional apiKeyHelper command in ~/.claude/settings.json to fetch a fresh JWT automatically.">
+                  <Input value={apiKeyHelper} mono onChange={setApiKeyHelper} placeholder="~/.local/bin/get-aigw-token.sh" />
+                </Field>
+                {!setupInfo.data?.values?.jwt?.forPeople && (
+                  <div className="hint">JWT authentication is not enabled on Keys yet. Turn on JWT on Keys so people can get tokens in the user portal.</div>
+                )}
+              </>
+            )}
+            {authPattern === 'oauth' && (
+              <>
+                <Field label="OAuth issuer" optional help="Leave empty to use your portal sign-in issuer.">
+                  <Input value={oauthIssuer} mono onChange={setOauthIssuer} inputMode="url" placeholder="https://login.example.com" />
+                </Field>
+                <Field label="OAuth client ID" optional>
+                  <Input value={oauthClientId} mono onChange={setOauthClientId} />
+                </Field>
+                <Field label="OAuth scopes" optional help="Space-separated scopes, for example openid completions.write.">
+                  <Input value={oauthScopes} mono onChange={setOauthScopes} placeholder="openid completions.write" />
+                </Field>
+                <Field label="Token helper command" optional help="Optional apiKeyHelper command for SSO token exchange.">
+                  <Input value={apiKeyHelper} mono onChange={setApiKeyHelper} placeholder="~/.local/bin/get-sso-token.sh" />
+                </Field>
+              </>
+            )}
+          </>
+        )}
+        <div className="decisions-row">
+          <Button variant="primary" loading={busy} onClick={save}>Save</Button>
+        </div>
+      </div>
+    </Section>
+  );
+};
+
 /* ── Settings ───────────────────────────────────────────────────────────── */
 const SettingsPage = ({ me, setupInfo }) => (
   <>
@@ -676,6 +785,7 @@ const SettingsPage = ({ me, setupInfo }) => (
         <SetupSummary setup={s} edit={step => ({ href: `setup#${step}` })} />
         <ReadinessSection />
         <SessionsSection setupInfo={setupInfo} />
+        <ClaudeCodeSettingsSection me={me} setupInfo={setupInfo} />
         <DecisionsSettingsSection setupInfo={setupInfo} />
         <p className="saved-in">Saved in <Code>{s.configPath || '~/.ai-user-portal/config.json'}</Code>.</p>
         <Terminal label="To start the console again">{me.startCommand}</Terminal>

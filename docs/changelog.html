@@ -50,6 +50,13 @@
 <main class="wrap changelog">
 <h1>Changelog</h1>
 <p class="lead">What changed in each release, newest first. To update, run the install command again.</p>
+<article class="rel" id="v1-32-0">
+<div class="when"><a href="#v1-32-0">1.32.0</a><span>14 December 2026</span></div>
+<div class="notes">
+<p>Configure how Claude Code authenticates with AI Gateway in the admin console, and give developers ready-to-copy settings in the user portal.</p>
+<ul><li><strong>Claude Code auth patterns in the admin console.</strong> Under Settings, enable Claude Code and choose API key, JWT, or OAuth/SSO authentication, with optional provider slug, default model, token helper command, and OAuth issuer, client ID, and scopes.</li><li><strong>Ready-to-copy setup in the user portal.</strong> When enabled, Get started shows a Claude Code section with <code>~/.claude/settings.json</code> and a launch command tailored to the configured auth pattern, active workspace, and default model.</li><li><strong>Deploy and runtime support.</strong> The admin console writes the <code>CLAUDE_CODE_*</code> settings into Docker, Kubernetes, and Linux deploy files and hosted cluster Secrets, and the user portal validates them at startup.</li></ul>
+</div>
+</article>
 <article class="rel" id="v1-31-1">
 <div class="when"><a href="#v1-31-1">1.31.1</a><span>11 December 2026</span></div>
 <div class="notes">

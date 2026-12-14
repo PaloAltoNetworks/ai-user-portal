@@ -20,6 +20,18 @@ export const JWT_SCOPE = 'completions.write';
 export class ConfigError extends Error {}
 // The user portal's sign-in lengths when SESSION_HOURS and SESSION_IDLE_MINUTES are not set.
 export const SESSION_DEFAULTS = Object.freeze({ hours: 8, idleMinutes: 60, maxHours: 168, maxIdleMinutes: 1440 });
+// How developers authenticate Claude Code against AI Gateway, configured in the admin console.
+export const CLAUDE_CODE_AUTH_PATTERNS = Object.freeze(['api_key', 'jwt', 'oauth']);
+export const CLAUDE_CODE_DEFAULTS = Object.freeze({
+  enabled: false,
+  authPattern: 'api_key',
+  provider: '',
+  model: '',
+  apiKeyHelper: '',
+  oauthIssuer: '',
+  oauthClientId: '',
+  oauthScopes: '',
+});
 const fail = msg => { throw new ConfigError(msg); };
 
 export const defaultConfigPath = (env = process.env) => env.AIUP_CONFIG || path.join(os.homedir(), '.ai-user-portal', 'config.json');
@@ -77,6 +89,8 @@ export const emptyConfig = () => ({
   // Optional /v1/decisions model slug and gateway key for guided model selection, readiness checks and routing.
   // When unset or disabled, both apps fall back cleanly to deterministic local heuristics.
   decisions: { enabled: false, model: '', apiKey: '' },
+  // Optional Claude Code authentication pattern shown on Getting started in the user portal.
+  claudeCode: { ...CLAUDE_CODE_DEFAULTS },
   endpoints: {},
   steps: {},
   setupDone: false,
@@ -265,6 +279,20 @@ export function configToEnv(cfg) {
     add('DECISIONS_ENABLED', 'on');
     add('DECISIONS_MODEL', cfg.decisions.model);
     add('DECISIONS_API_KEY', cfg.decisions.apiKey, true);
+  }
+  if (cfg.claudeCode?.enabled) {
+    const cc = cfg.claudeCode;
+    const pattern = CLAUDE_CODE_AUTH_PATTERNS.includes(cc.authPattern) ? cc.authPattern : 'api_key';
+    add('CLAUDE_CODE_AUTH', pattern);
+    if (cc.provider) add('CLAUDE_CODE_PROVIDER', cc.provider);
+    if (cc.model) add('CLAUDE_CODE_MODEL', cc.model);
+    if (pattern === 'jwt' && cc.apiKeyHelper) add('CLAUDE_CODE_API_KEY_HELPER', cc.apiKeyHelper);
+    if (pattern === 'oauth') {
+      if (cc.oauthIssuer) add('CLAUDE_CODE_OAUTH_ISSUER', cc.oauthIssuer);
+      if (cc.oauthClientId) add('CLAUDE_CODE_OAUTH_CLIENT_ID', cc.oauthClientId);
+      if (cc.oauthScopes) add('CLAUDE_CODE_OAUTH_SCOPES', cc.oauthScopes);
+      if (cc.apiKeyHelper) add('CLAUDE_CODE_API_KEY_HELPER', cc.apiKeyHelper);
+    }
   }
   const ep = cfg.endpoints || {};
   if (ep.authUrl) add('SCM_AUTH_URL', ep.authUrl);
