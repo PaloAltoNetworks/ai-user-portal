@@ -205,7 +205,7 @@ Client Secret: ...</pre></div>
   <tr><td><code>X-AIUP-Role</code></td><td><code>editor</code> for people who may change the setup. Anything else, or no header, makes the person a viewer.</td></tr>
   <tr><td><code>X-AIUP-User</code></td><td>The person's email address. The audit log records it with each change.</td></tr>
 </table>
-<p>Viewers see every page, with every secret shown as <code>[hidden]</code>, and cannot change anything. People's passwords in the demo provider stay visible, so viewers can sign in to the demo. Changes must come from the public origin. The preview of the user portal on the Deploy page does not run in this mode.</p>
+<p>Viewers see every page, with every secret shown as <code>[hidden]</code>, and cannot change anything. People's passwords in the demo provider stay visible, so viewers can sign in to the demo. Changes must come from the public origin. Demo's preview of the user portal on this computer, and Deploy's <strong>Your cluster</strong>, are not offered in this mode.</p>
 
 <h3>Where your setup is saved</h3>
 <p>In <code>~/.ai-user-portal/config.json</code>, readable only by you. It holds secrets, so keep it out of source control.</p>
@@ -303,7 +303,7 @@ Client Secret: ...</pre></div>
 
 <h2 id="sso">Sign-in</h2>
 <p>Developers sign in with your identity provider through OpenID Connect. Their email decides whose keys and usage they see, and they see only the workspaces they are a member of in Strata Cloud Manager.</p>
-<p>No identity provider app yet? Click <strong>Skip for now</strong> and come back to this step from Settings. Setup still finishes and Deploy shows your files, but the user portal does not start until sign-in is set up.</p>
+<p>No identity provider app yet? Click <strong>Skip for now</strong> and come back to this step from Settings. Setup still finishes and Deploy shows your files, but the user portal does not start until sign-in is set up. With <a href="#demo-url">a Keycloak at a URL</a>, click <strong>Use the demo provider</strong> instead.</p>
 <h3>Portal address</h3>
 <p>Enter the HTTPS address developers will open, for example <code>https://ai-portal.example.com</code>. If a proxy serves the portal under a path, include it, for example <code>https://tools.example.com/portal</code>. The console shows the redirect URI to register, which is the address followed by <code>/auth/callback</code>.</p>
 <h3>Create the app in your identity provider</h3>
@@ -524,7 +524,7 @@ E10442, li.wei@example.com</pre><button class="copy-icon" type="button" aria-lab
 <ol>
   <li>Open <strong>Demo</strong> and click <strong>Start</strong>. Keycloak listens on <code>127.0.0.1</code> only, on a port from 8180 to 8199.</li>
   <li>Under <strong>People</strong>, add members of your workspaces. Each gets a password to sign in with. <code>outsider@example.com</code> is in no workspace, to show what happens to someone who is not a member.</li>
-  <li>Click <strong>Use for sign-in</strong>, then <strong>Try it on this machine</strong>, and sign in as one of the people. The console keeps your own sign-in settings, and <strong>Back to your provider</strong> puts them back.</li>
+  <li>Click <strong>Use for sign-in</strong>, then <strong>Try it on this machine</strong>, and sign in as one of the people. A hosted console has no preview: click <strong>Go to Publish</strong>, publish, then <strong>Open the user portal</strong>. The console keeps your own sign-in settings, and <strong>Back to your provider</strong> puts them back.</li>
   <li>With the <a href="#key-admin">key admin</a>, click <strong>Turn on JWT</strong>. The console copies the demo provider's signing key to your organisation, as it does for your own provider. Choose a person and click <strong>Get a token</strong> to see its claims and whether AI Gateway accepts it.</li>
 </ol>
 <p>While JWT is on for the demo provider, AI Gateway in your organisation accepts its tokens, so use a test tenant if you can. The console does not turn it on while JWT is on with another provider, as that would take the other provider's keys out of AI Gateway.</p>
@@ -540,6 +540,7 @@ E10442, li.wei@example.com</pre><button class="copy-icon" type="button" aria-lab
   <tr><td><code>AIUP_DEMO_KEYCLOAK_ADMIN_USER</code></td><td>That admin's user name. <code>admin</code> if you leave it out.</td></tr>
 </table></div>
 <p>When the two addresses differ, <strong>Use for sign-in</strong> also sets the address the portal uses to reach the provider to <code>AIUP_DEMO_KEYCLOAK_URL</code> plus <code>/realms/ai-user-portal-demo</code>, so the console and the user portal call Keycloak there and only browsers use the public address. Going back to your provider puts your own setting back. The user portal must be able to reach <code>AIUP_DEMO_KEYCLOAK_URL</code> from where it runs. If Keycloak starts again without its data, the console sets the realm up again, with the same client secret, people and passwords, when it starts and whenever it finds the realm missing. If JWT is on for the demo provider, AI Gateway gets the new realm's keys. There is no <strong>Stop</strong>, since Keycloak runs on its own. <strong>Remove</strong> deletes the demo realm and leaves Keycloak running.</p>
+<p>Setup's <a href="#sso">Sign-in</a> step offers <strong>Use the demo provider</strong> too, with or without a directory: it starts the demo realm and signs people in to the user portal with it. Directory sync stays as it is. Add people on <strong>Demo</strong> once setup is done.</p>
 <div class="table"><table>
   <tr><th>The console says</th><th>Fix</th></tr>
   <tr><td>"Keycloak at ... did not answer in 120 seconds. ..."</td><td>Check that Keycloak runs and that <code>AIUP_DEMO_KEYCLOAK_URL</code> reaches it from the console.</td></tr>
