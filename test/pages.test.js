@@ -118,3 +118,22 @@ test('the admin console shows its own version at the foot of the sidebar', async
   assert.ok(html.includes('side-version'));
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test('behind a proxy, no page offers what the server refuses there, and the portal opens from Publish and the sidebar', () => {
+  const adminHtml = read('../src/ui/admin.html');
+  const slice = (from, to) => { const i = adminHtml.indexOf(from); assert.ok(i >= 0, from); return adminHtml.slice(i, adminHtml.indexOf(to, i)); };
+  // Demo: the preview on this computer only when the console runs on it; a publishing console sends the admin to Publish.
+  const demo = slice('const DemoPage =', '/* ── App');
+  const local = demo.indexOf("'api/deploy/local'");
+  assert.ok(local > 0 && demo.lastIndexOf('onThisComputer() ?', local) > 0, 'Try it on this machine is not behind onThisComputer()');
+  assert.equal(demo.split("'api/deploy/local'").length, 2, 'DemoPage calls the preview from one place only');
+  assert.match(demo, /me\.managed \? \(live\s*\? <Button[^>]*href=\{me\.publicUrl\}[^]*?Go to Publish/);
+  // Deploy: Your cluster needs this computer's kubeconfig.
+  assert.match(adminHtml, /const targetsHere = \(\) => TARGETS\.filter\(t => t\.value !== 'cluster' \|\| onThisComputer\(\)\)/);
+  assert.ok(!slice('const DeployPage =', '/* ── Readiness').includes('TARGETS.map'), 'DeployPage lists every target');
+  // Publish: Open the user portal once a revision is live; the sidebar links to it too.
+  assert.match(slice('const PublishPage =', 'const deploySteps'), /\{p\.live && me\.publicUrl && <Button href=\{me\.publicUrl\}[^>]*>Open the user portal<\/Button>\}/);
+  assert.match(slice('function App()', 'sessionReady'), /\{portalUrl && <a className="side-link" href=\{portalUrl\}/);
+  // Setup: with a demo provider at an address, Sign-in offers it.
+  assert.match(read('../src/ui/setup.html'), /setup\.demoAtUrl \? <DemoSignIn url=\{setup\.demoAtUrl\}/);
+});

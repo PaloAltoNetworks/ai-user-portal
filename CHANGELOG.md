@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.32.0 · 16 December 2026
+
+A hosted console no longer offers what it cannot do, and the user portal is a click away once it is live.
+
+- **Demo leads to Publish.** In a hosted console, **Sign in with it** offers **Go to Publish** after **Use for sign-in**, then **Open the user portal** once the published revision signs in with the demo provider. **Try it on this machine** shows only when the console runs on your computer.
+- **Open the user portal from Publish.** Publish has **Open the user portal** once a revision is live, and the sidebar links to it too. Before the first publish there is no link, since the portal has nothing to serve yet.
+- **Demo sign-in from setup.** With a demo Keycloak at a URL, setup's Sign-in step offers **Use the demo provider**, also on a tenant that already has a directory. It starts the demo realm and signs people in to the user portal with it, and directory sync stays as it is. Add people on Demo once setup is done.
+- Behind a proxy, Deploy leaves out **Your cluster**, which needs a kubeconfig on your computer.
+
 ## 1.31.1 · 11 December 2026
 
 A tidier repository. The apps work as before.

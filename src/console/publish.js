@@ -13,7 +13,7 @@
 //
 // No value ever leaves here except into the Secret: answers, the audit log and the console's log carry revision labels
 // and setting names only.
-import { ConfigFileError, parseConfigFile, SECRET_KEYS } from '../shared/portal-config.js';
+import { ConfigFileError, parseConfigFile, revisionOf, SECRET_KEYS } from '../shared/portal-config.js';
 import { portalSettings as portalSettingsOf } from './config.js';
 
 // sink: kube.js portalSink. cfg(): the setup. save(next): saves the setup (with structuredClone'd input). audit(event,
@@ -108,7 +108,10 @@ export function createPublisher({ sink, cfg, save, audit, checks, who = () => nu
     const p = cfg().publish || {};
     const live = p.live && { revision: p.live.revision, label: p.live.label, at: p.live.at, by: p.live.by || null };
     const lastGood = p.lastGood && { revision: p.lastGood.revision, label: p.lastGood.label, at: p.lastGood.at };
-    return { live, lastGood, run: run && { ...run },
+    // pending: the setup has changed since the live revision, whose label carries a hash of its settings.
+    let pending = null;
+    if (p.live) { try { pending = revisionOf(p.live.revision, settingsOf(portalSettingsOf(cfg()))) !== p.live.label; } catch { pending = true; } }
+    return { live, lastGood, pending, run: run && { ...run },
       canRollback: !!(lastGood && live && lastGood.label !== live.label && (!run || run.step === 'done')) };
   };
 

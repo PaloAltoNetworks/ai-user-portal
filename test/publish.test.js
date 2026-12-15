@@ -102,6 +102,8 @@ test('publish writes the Secret, the portal picks it up, and the checks run agai
   const c = await openConsole();
   const me = (await c.get('/api/admin/me')).body;
   assert.deepEqual(me.managed, { secret: 'Secret aiup-portal-config (namespace aiup)' });
+  assert.equal(me.portalUrl, null, 'no link to a portal that answers 503 until its first publish');
+  assert.equal((await c.get('/api/publish')).body.pending, null);
   const r = await c.post('/api/publish');
   assert.equal(r.status, 200, JSON.stringify(r.body));
   assert.match(r.body.run.label, /^1-[0-9a-f]{8}$/);
@@ -111,6 +113,8 @@ test('publish writes the Secret, the portal picks it up, and the checks run agai
   assert.equal(done.live.label, done.run.label);
   assert.equal(done.lastGood.label, done.run.label);
   assert.equal(done.live.by, 'editor@example.com');
+  assert.equal(done.pending, false);
+  assert.equal((await c.get('/api/admin/me')).body.portalUrl, loadConfig(configPath()).portal.publicUrl);
   assert.equal((await health()).configRevision, done.run.label);
   const doc = JSON.parse(unb64(kube.secret('aiup-portal-config').data['config.json']));
   assert.equal(doc.revision, 1);
@@ -176,6 +180,17 @@ test('a new sign-in provider takes over sign-in, so publish waits for the editor
   const ok = await c.post('/api/publish', { confirmIssuer: idp2.issuer });
   assert.equal(ok.status, 200);
   assert.equal((await c.settle()).run.ok, true);
+  allBodies.push(...c.bodies);
+});
+
+test('the page knows when the setup changed since the live revision', async () => {
+  // The setup the last test published.
+  setup(cfg => { cfg.sso.issuer = idp2.issuer; cfg.publish = loadConfig(configPath()).publish; return cfg; });
+  const c = await openConsole();
+  assert.equal((await c.get('/api/publish')).body.pending, false);
+  const r = await c.post('/api/setup/gateway', { url: 'https://gateway.example.com/v1', portalName: 'Renamed', skipCheck: true });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal((await c.get('/api/publish')).body.pending, true);
   allBodies.push(...c.bodies);
 });
 

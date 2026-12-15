@@ -50,6 +50,13 @@
 <main class="wrap changelog">
 <h1>Changelog</h1>
 <p class="lead">What changed in each release, newest first. To update, run the install command again.</p>
+<article class="rel" id="v1-32-0">
+<div class="when"><a href="#v1-32-0">1.32.0</a><span>16 December 2026</span></div>
+<div class="notes">
+<p>A hosted console no longer offers what it cannot do, and the user portal is a click away once it is live.</p>
+<ul><li><strong>Demo leads to Publish.</strong> In a hosted console, <strong>Sign in with it</strong> offers <strong>Go to Publish</strong> after <strong>Use for sign-in</strong>, then <strong>Open the user portal</strong> once the published revision signs in with the demo provider. <strong>Try it on this machine</strong> shows only when the console runs on your computer.</li><li><strong>Open the user portal from Publish.</strong> Publish has <strong>Open the user portal</strong> once a revision is live, and the sidebar links to it too. Before the first publish there is no link, since the portal has nothing to serve yet.</li><li><strong>Demo sign-in from setup.</strong> With a demo Keycloak at a URL, setup's Sign-in step offers <strong>Use the demo provider</strong>, also on a tenant that already has a directory. It starts the demo realm and signs people in to the user portal with it, and directory sync stays as it is. Add people on Demo once setup is done.</li><li>Behind a proxy, Deploy leaves out <strong>Your cluster</strong>, which needs a kubeconfig on your computer.</li></ul>
+</div>
+</article>
 <article class="rel" id="v1-31-1">
 <div class="when"><a href="#v1-31-1">1.31.1</a><span>11 December 2026</span></div>
 <div class="notes">

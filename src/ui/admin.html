@@ -217,8 +217,11 @@ const TARGETS = [
   { value: 'kubernetes', label: 'Kubernetes', icon: 'kubernetes' },
   { value: 'linux', label: 'Linux', icon: 'linux' },
 ];
-const isTarget = t => TARGETS.some(x => x.value === t);
-const savedTarget = () => { try { const t = localStorage.getItem('deploy-target'); return isTarget(t) ? t : 'cluster'; } catch { return 'cluster'; } };
+// Behind a proxy the console has no kubeconfig of this computer's, so Your cluster is left out.
+const onThisComputer = () => window.consoleWho.mode !== 'proxy';
+const targetsHere = () => TARGETS.filter(t => t.value !== 'cluster' || onThisComputer());
+const isTarget = t => targetsHere().some(x => x.value === t);
+const savedTarget = () => { const first = targetsHere()[0].value; try { const t = localStorage.getItem('deploy-target'); return isTarget(t) ? t : first; } catch { return first; } };
 const saveTarget = t => { try { localStorage.setItem('deploy-target', t); } catch {} };
 
 /* The last step on every target: the console checks the deployed portal from this computer. */
@@ -358,7 +361,7 @@ const ClusterDeploy = ({ me }) => {
 /* ── Publish (hosted): the console writes the portal's settings Secret, waits for the portal, and checks it.
    No value is ever shown here: settings are listed by name, and secrets only as "in the Secret". ── */
 const RUN_STEP = { writing: 'Writing the settings', waiting: 'Waiting for the portal to use them', checking: 'Checking the portal' };
-const PublishPage = ({ me }) => {
+const PublishPage = ({ me, onLive }) => {
   const st = useApi('api/publish');
   const files = useApi('api/deploy');
   const [busy, setBusy] = useState(null);
@@ -376,6 +379,8 @@ const PublishPage = ({ me }) => {
     st.reload();
   };
   const running = run && run.step !== 'done';
+  // The sidebar links to the portal once a revision is live.
+  useEffect(() => { if (d?.live && me.publicUrl) onLive(me.publicUrl); }, [d?.live?.label]);
   return (
     <>
       <PageHeader title="Publish" description="Write the user portal's settings to its Secret. The portal picks them up without a restart." />
@@ -400,6 +405,7 @@ const PublishPage = ({ me }) => {
           {notice && <Alert tone="danger">{notice}</Alert>}
           <div className="publish-actions">
             <Button variant="primary" loading={busy === 'publish' || running} disabled={!me.signIn || running} onClick={() => act('publish', 'api/publish')}>Publish</Button>
+            {p.live && me.publicUrl && <Button href={me.publicUrl} target="_blank" rel="noopener noreferrer" iconRight="external">Open the user portal</Button>}
             {p.canRollback && run?.step === 'done' && !run.ok && (
               <Button loading={busy === 'rollback'} onClick={() => act('rollback', 'api/publish/rollback')}>Roll back to {p.lastGood.label}</Button>
             )}
@@ -532,7 +538,7 @@ const DeployPage = ({ me, doc, sub, go }) => {
         </Alert>
       )}
       <Segmented aria-label="Target" className="deploy-target" value={target} onChange={choose} block={phone}
-        options={TARGETS.map(t => ({ value: t.value, label: t.label, icon: t.icon }))} />
+        options={targetsHere().map(t => ({ value: t.value, label: t.label, icon: t.icon }))} />
       {target === 'cluster' ? <ClusterDeploy me={me} /> : (
       <Loaded state={gen} what="the deploy files" skeleton={<SkeletonLines rows={6} />}>{g => (
         <>
@@ -978,8 +984,10 @@ const DEMO_PHASES = {
 const fmtWhen = t => new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }).format(new Date(t));
 const claimText = v => (Array.isArray(v) ? v.join(' ') : typeof v === 'object' ? JSON.stringify(v) : String(v));
 
-const DemoPage = ({ doc, go }) => {
+const DemoPage = ({ me, doc, go }) => {
   const st = useApi('api/demo');
+  // A console that publishes the portal: after Use for sign-in, the portal needs a publish before it signs in this way.
+  const pub = useApi(me.managed ? 'api/publish' : null);
   const sugg = useApi('api/demo/suggestions');
   const [busy, setBusy] = useState(null);
   const [notice, setNotice] = useState(null);
@@ -998,6 +1006,7 @@ const DemoPage = ({ doc, go }) => {
     if (!r.ok) setNotice({ tone: 'danger', text: r.error });
     else if (done) setNotice(done(r));
     st.reload();
+    pub.reload();
     return r;
   };
   const refreshEvents = async () => { setBusy('events'); const r = await api('api/demo/events').catch(e => ({ error: e.message })); setBusy(null); setEvents(r); };
@@ -1017,6 +1026,17 @@ const DemoPage = ({ doc, go }) => {
         const members = (sugg.data?.emails || []).map(x => x.email);
         const people = d.people.filter(p => !p.outsider).map(p => p.email);
         const chosen = who && d.people.some(p => p.email === who) ? who : d.people.find(p => !p.outsider)?.email || d.people[0]?.email;
+        // Where the portal that signs in with the demo provider runs: on this computer (the preview), published by this
+        // console (live once the latest settings are), or deployed by the admin.
+        const live = pub.data?.live && pub.data.pending === false;
+        const tryIt = !d.signIn ? null
+          : onThisComputer() ? (d.local.running
+            ? <Button variant="primary" href={d.local.url} target="_blank" rel="noopener noreferrer" iconRight="external">Open the user portal</Button>
+            : <Button variant="primary" loading={busy === 'local'} onClick={() => act('local', 'api/deploy/local', { action: 'start' })}>Try it on this machine</Button>)
+          : me.managed ? (live
+            ? <Button variant="primary" href={me.publicUrl} target="_blank" rel="noopener noreferrer" iconRight="external">Open the user portal</Button>
+            : pub.data && <Button variant="primary" href="#deploy">Go to Publish</Button>)
+          : <Button variant="primary" href="#deploy">Go to Deploy</Button>;
         const steps = [
           { key: 'start', state: up ? 'done' : 'current', title: 'Start the demo provider',
             text: !up && !d.phase && (atUrl ? `Keycloak runs on its own at ${d.url}. The console sets up a demo realm in it for the user portal and AI Gateway.`
@@ -1061,14 +1081,14 @@ const DemoPage = ({ doc, go }) => {
               </div>
             </div> },
           { key: 'signin', state: d.signIn ? 'done' : up ? 'current' : 'todo', title: 'Sign in with it',
-            text: d.signIn ? 'The user portal signs people in with the demo provider.'
+            text: d.signIn ? (onThisComputer() || live ? 'The user portal signs people in with the demo provider.'
+                : me.managed ? 'Publish the user portal, and it signs people in with the demo provider.'
+                : 'Deploy the user portal again, and it signs people in with the demo provider.')
               : d.otherSignIn ? `The user portal signs people in with ${d.otherSignIn}. Your settings are kept while you try the demo, and Back puts them back.`
               : 'The user portal has no sign-in yet.',
             body: up && <div className="demo-row">
               {!d.signIn && <Button variant="primary" loading={busy === 'signin'} onClick={() => act('signin', 'api/demo/sign-in', { use: true })}>Use for sign-in</Button>}
-              {d.signIn && (d.local.running
-                ? <Button variant="primary" href={d.local.url} target="_blank" rel="noopener noreferrer" iconRight="external">Open the user portal</Button>
-                : <Button variant="primary" loading={busy === 'local'} onClick={() => act('local', 'api/deploy/local', { action: 'start' })}>Try it on this machine</Button>)}
+              {tryIt}
               {d.signIn && <Button variant="ghost" loading={busy === 'back'} onClick={() => act('back', 'api/demo/sign-in', { use: false })}>{d.before ? 'Back to your provider' : 'Stop using it for sign-in'}</Button>}
             </div> },
           { key: 'jwt', state: d.jwt.on ? 'done' : up && d.keyAdmin ? 'current' : 'todo', title: 'JWT',
@@ -1145,6 +1165,7 @@ function App() {
   const setupInfo = useApi('api/setup');
   const nav = navFor(me);
   const [page, sub, go] = useHashRoute(Object.keys(PAGES), 'deploy');
+  const [liveUrl, setLiveUrl] = useState(null);
   useEffect(() => { document.title = `${PAGES[page]} · Admin console`; }, [page]);
   // The page is served only after setup, but setup can be reopened in another tab; send the admin back to it.
   const unfinished = error === 'Finish setup first';
@@ -1156,16 +1177,19 @@ function App() {
     return <Doorway title="Could not load the admin console" actions={<Button onClick={reload}>Try again</Button>}>{error}</Doorway>;
   }
   if (me === undefined || unfinished) return <BootSkeleton />;
+  // The portal answers 503 until its first publish, so the link waits for a live revision (or a passing deploy check).
+  const portalUrl = liveUrl || me.portalUrl;
   return (
     <AppShell brand={<Brand name={PRODUCT} label="Admin console" href="#deploy" />} nav={nav} active={page} navLabel="Console"
-      foot={<><a className="side-link" href={doc('')} target="_blank" rel="noopener noreferrer"><Icon name="book" /><span>Docs</span><Icon name="external" className="side-link-out" /></a>
+      foot={<>{portalUrl && <a className="side-link" href={portalUrl} target="_blank" rel="noopener noreferrer"><Icon name="person" /><span>User portal</span><Icon name="external" className="side-link-out" /></a>}
+        <a className="side-link" href={doc('')} target="_blank" rel="noopener noreferrer"><Icon name="book" /><span>Docs</span><Icon name="external" className="side-link-out" /></a>
         <a className="side-version" href={doc('changelog.html')} target="_blank" rel="noopener noreferrer" title="What changed in each release">Version {APP_VERSION}</a></>}>
       <main id="main" className="page wrap column console">
         <ViewOnlyNotice />
         {page === 'settings' ? <SettingsPage key="settings" me={me} setupInfo={setupInfo} />
           : page === 'keys' ? (me.keyAdmin ? <KeysPage key="keys" sub={sub} go={go} doc={doc} /> : <NoKeyAdmin />)
-          : page === 'demo' ? <DemoPage key="demo" doc={doc} go={go} />
-          : me.managed ? <PublishPage key="publish" me={me} /> : <DeployPage key="deploy" me={me} doc={doc} sub={sub} go={go} />}
+          : page === 'demo' ? <DemoPage key="demo" me={me} doc={doc} go={go} />
+          : me.managed ? <PublishPage key="publish" me={me} onLive={setLiveUrl} /> : <DeployPage key="deploy" me={me} doc={doc} sub={sub} go={go} />}
       </main>
     </AppShell>
   );
