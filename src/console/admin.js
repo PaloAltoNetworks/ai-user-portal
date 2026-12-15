@@ -1300,6 +1300,31 @@ export function createAdminConsole({ configPath, store = null, portal = null, pu
     await restart();
     return demoState();
   }
+  // Setup's Sign-in step, with a demo provider at an address: start it, then sign people in to the user portal with it.
+  // Starting runs in the background, so the page asks (GET) until it is up and posts again to sign in. The demo
+  // provider has a realm of its own: directory sync and the people AI Gateway knows stay as they are.
+  const demoAtOnly = () => { if (!demoAt) fail('There is no demo provider at an address here. Once setup is done, Demo runs one on this computer.'); };
+  async function setupDemoState() {
+    demoAtOnly();
+    const s = await demoState();
+    return { ok: true, phase: s.phase, error: s.error, running: s.running, keycloak: s.keycloak, signIn: s.signIn, url: s.url };
+  }
+  async function setupDemoSignIn(b) {
+    demoAtOnly();
+    needScm();
+    if (demoJob.phase) return setupDemoState();
+    // The demo client must allow the user portal's address, so it is saved first.
+    const publicUrl = String(b.publicUrl ?? '').trim() || !cfg.portal.publicUrl
+      ? portalAddress(b.publicUrl, 'User portal address', 'https://portal.example.com') : cfg.portal.publicUrl;
+    const moved = publicUrl !== cfg.portal.publicUrl;
+    if (moved) save({ ...draft(), portal: { ...cfg.portal, publicUrl } });
+    const s = await demoState();
+    if (s.keycloak === 'down') fail(`Keycloak at ${demoAt.publicUrl} does not answer. Check that it runs, then try again.`);
+    if (!s.running) { demoKick(); return setupDemoState(); }
+    // Signing in again with a new address lets the demo client allow it.
+    if (!s.signIn || moved) await demoSignIn({ use: true });
+    return setupDemoState();
+  }
   // JWT with the demo provider: its signing keys go to AI Gateway, as for any provider. It never replaces the keys
   // of another provider: that would stop tokens the customer's own apps use.
   async function demoJwtSet(b) {
@@ -1494,6 +1519,8 @@ export function createAdminConsole({ configPath, store = null, portal = null, pu
   let scannedIssuer = null;
   const setupState = () => ({
     setupDone: !!cfg.setupDone, docsBase, redirectUri: redirectUri(), configPath: store ? store.label : configPath,
+    // demoAtUrl: the address of a demo provider that runs on its own (AIUP_DEMO_KEYCLOAK_URL), which Sign-in can use.
+    demoAtUrl: demoAt ? demoAt.publicUrl : null,
     values: {
       // With an account the console made, the step shows the Superuser the admin gave, and names the made account.
       scm: cfg.scm.made ? { clientId: cfg.keyAdmin.clientId, tsgId: cfg.keyAdmin.tsgId, hasSecret: !!cfg.keyAdmin.clientSecret,
@@ -1832,6 +1859,8 @@ export function createAdminConsole({ configPath, store = null, portal = null, pu
       workspaces, workspacesError, signIn: !!cfg.steps.sso, demoSignIn: demoSignsIn(), demoAtUrl: !!demoAt, keyAdmin: !!(cfg.keyAdmin.clientId && cfg.keyAdmin.clientSecret), publicUrl: cfg.portal.publicUrl, redirectUri: redirectUri(), deploy: { lastCheck: cfg.deploy.lastCheck }, startCommand,
       // managed: the console publishes the portal's settings (hosted mode), so Deploy is Publish.
       managed: portal ? { secret: portal.label } : null,
+      // portalUrl: where the user portal answers, once it has been published or its deploy check passed.
+      portalUrl: (cfg.publish?.live && cfg.portal.publicUrl) || (cfg.deploy.lastCheck?.ok && cfg.deploy.lastCheck.url) || null,
       config: { portalName: cfg.gateway.portalName, adminConsoleName: 'Strata Cloud Manager', adminConsoleUrl: 'https://stratacloudmanager.paloaltonetworks.com' },
     };
   }
@@ -2219,6 +2248,8 @@ export function createAdminConsole({ configPath, store = null, portal = null, pu
       'POST /api/setup/demo/remove': () => onboardDemoRemove(body),
       'POST /api/setup/gateway': () => setupGateway(body),
       'POST /api/setup/sso': () => setupSso(body),
+      'GET /api/setup/sso/demo': () => setupDemoState(),
+      'POST /api/setup/sso/demo': () => setupDemoSignIn(body),
       'POST /api/setup/jwt-lead': () => setJwtLead(body),
       'GET /api/setup/people': () => people(),
       'POST /api/setup/people': () => setupPeople(body),

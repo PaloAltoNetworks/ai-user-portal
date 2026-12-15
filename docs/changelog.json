@@ -2,11 +2,11 @@
   "project": "gatewa",
   "name": "Prisma AIRS AI User Portal",
   "repo": "PaloAltoNetworks/ai-user-portal",
-  "current_version": "1.32.0",
+  "current_version": "1.33.0",
   "entries": [
     {
-      "version": "1.32.0",
-      "date": "2026-12-14",
+      "version": "1.33.0",
+      "date": "2026-12-16",
       "summary": "Configure how Claude Code authenticates with AI Gateway in the admin console, and give developers ready-to-copy settings in the user portal.",
       "sections": {
         "Changes": [
@@ -16,6 +16,22 @@
         ]
       },
       "markdown": "Configure how Claude Code authenticates with AI Gateway in the admin console, and give developers ready-to-copy settings in the user portal.\n\n- **Claude Code auth patterns in the admin console.** Under Settings, enable Claude Code and choose API key, JWT, or OAuth/SSO authentication, with optional provider slug, default model, token helper command, and OAuth issuer, client ID, and scopes.\n- **Ready-to-copy setup in the user portal.** When enabled, Get started shows a Claude Code section with `~/.claude/settings.json` and a launch command tailored to the configured auth pattern, active workspace, and default model.\n- **Deploy and runtime support.** The admin console writes the `CLAUDE_CODE_*` settings into Docker, Kubernetes, and Linux deploy files and hosted cluster Secrets, and the user portal validates them at startup.",
+      "url": "https://paloaltonetworks.github.io/ai-user-portal/changelog.html#v1-33-0",
+      "release_url": "https://github.com/PaloAltoNetworks/ai-user-portal/releases/tag/v1.33.0"
+    },
+    {
+      "version": "1.32.0",
+      "date": "2026-12-16",
+      "summary": "A hosted console no longer offers what it cannot do, and the user portal is a click away once it is live.",
+      "sections": {
+        "Changes": [
+          "**Demo leads to Publish.** In a hosted console, **Sign in with it** offers **Go to Publish** after **Use for sign-in**, then **Open the user portal** once the published revision signs in with the demo provider. **Try it on this machine** shows only when the console runs on your computer.",
+          "**Open the user portal from Publish.** Publish has **Open the user portal** once a revision is live, and the sidebar links to it too. Before the first publish there is no link, since the portal has nothing to serve yet.",
+          "**Demo sign-in from setup.** With a demo Keycloak at a URL, setup's Sign-in step offers **Use the demo provider**, also on a tenant that already has a directory. It starts the demo realm and signs people in to the user portal with it, and directory sync stays as it is. Add people on Demo once setup is done.",
+          "Behind a proxy, Deploy leaves out **Your cluster**, which needs a kubeconfig on your computer."
+        ]
+      },
+      "markdown": "A hosted console no longer offers what it cannot do, and the user portal is a click away once it is live.\n\n- **Demo leads to Publish.** In a hosted console, **Sign in with it** offers **Go to Publish** after **Use for sign-in**, then **Open the user portal** once the published revision signs in with the demo provider. **Try it on this machine** shows only when the console runs on your computer.\n- **Open the user portal from Publish.** Publish has **Open the user portal** once a revision is live, and the sidebar links to it too. Before the first publish there is no link, since the portal has nothing to serve yet.\n- **Demo sign-in from setup.** With a demo Keycloak at a URL, setup's Sign-in step offers **Use the demo provider**, also on a tenant that already has a directory. It starts the demo realm and signs people in to the user portal with it, and directory sync stays as it is. Add people on Demo once setup is done.\n- Behind a proxy, Deploy leaves out **Your cluster**, which needs a kubeconfig on your computer.",
       "url": "https://paloaltonetworks.github.io/ai-user-portal/changelog.html#v1-32-0",
       "release_url": "https://github.com/PaloAltoNetworks/ai-user-portal/releases/tag/v1.32.0"
     },

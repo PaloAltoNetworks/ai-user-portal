@@ -81,6 +81,9 @@
   .tenant-act { margin-top: var(--space-5); display: flex; flex-direction: column; gap: var(--space-4); }
   .tenant-ws { display: flex; gap: var(--space-2); flex-wrap: wrap; }
   .tenant-ws > * { flex: 1 1 160px; min-width: 0; }
+  .demo-signin { display: flex; flex-direction: column; gap: var(--space-3); }
+  .demo-signin p { margin: 0; }
+  .demo-signin-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
   .demo-ws { display: flex; flex-direction: column; gap: var(--space-2); max-width: 420px; }
   .demo-ws-row { display: flex; gap: var(--space-2); align-items: center; }
   .demo-ws-row .input { flex: 1; }
@@ -647,6 +650,36 @@ const parsePortalAddress = s => {
   return { address: u.origin + path, redirectUri: `${u.origin + path}/auth/callback` };
 };
 
+/* With a demo provider at an address, one click signs people in with it: the console sets up its realm, then points
+   the user portal's sign-in at it. Starting runs in the background, so this asks until it is up, then posts again. */
+const DEMO_PHASES = { waiting: 'Waiting for the demo Keycloak to answer', configuring: 'Setting up its realm, client and people' };
+const DemoSignIn = ({ url, address, onDone }) => {
+  const [busy, setBusy] = useState(false);
+  const [st, setSt] = useState(null);
+  const use = async () => {
+    setBusy(true); setSt(null);
+    const again = () => post('api/setup/sso/demo', { publicUrl: address || '' });
+    let r = await again();
+    for (let i = 0; r.ok && !r.signIn && !(r.error && !r.phase) && i < 200; i++) {
+      setSt(r);
+      if (r.phase) { await new Promise(res => setTimeout(res, 1500)); r = await api('api/setup/sso/demo').catch(e => ({ ok: false, error: e.message })); }
+      else r = await again();
+    }
+    setBusy(false); setSt(r);
+    if (r.ok && r.signIn) onDone();
+  };
+  return (
+    <div className="demo-signin">
+      <p className="muted">No identity provider to hand? Sign people in with the demo Keycloak at {hostOf(url)}. It has people of its own, and directory sync stays as it is.</p>
+      <div className="demo-signin-row">
+        <Button loading={busy} onClick={use}>Use the demo provider</Button>
+        {busy && st?.phase && <span className="hint" role="status">{DEMO_PHASES[st.phase] || 'Starting the demo provider'}…</span>}
+      </div>
+      {!busy && st?.error && <Alert tone="danger">{st.error}</Alert>}
+    </div>
+  );
+};
+
 const SsoStep = ({ setup, reload, go, doc }) => {
   const v = setup.values.sso || {}, pv = setup.values.portal || {};
   // A provider AI Gateway already takes tokens from, as the scan found it, is the one to try first.
@@ -661,6 +694,8 @@ const SsoStep = ({ setup, reload, go, doc }) => {
     && bare(f.backchannelUrl) === (v.backchannelUrl || '');
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState(null);
+  // Once the demo provider signs people in, the form shows its settings, as when the step is opened again.
+  useEffect(() => { if (v.demo) { setF(init); setResult(null); } }, [v.demo, v.issuer]);
   const dirty = Object.keys(init).some(k => f[k] !== init[k]);
   const passed = result?.ok || (setup.steps.sso && !dirty && !result);
   const set = k => val => { setF(p => ({ ...p, [k]: val })); setResult(null); };
@@ -689,7 +724,8 @@ const SsoStep = ({ setup, reload, go, doc }) => {
         <Input value={f.publicUrl} onChange={set('publicUrl')} invalid={origin?.error ? 'warning' : undefined} placeholder="https://portal.example.com" />
       </Field>
       {origin?.error && <Alert tone="warning">{origin.error}</Alert>}
-      {v.demo ? <Alert tone="info">Sign-in uses the demo provider from the console's Demo page. Enter your own provider here to replace it.</Alert>
+      {v.demo ? <Alert tone="info">Sign-in uses the demo provider. Once setup is done, add people and see their passwords on Demo. Enter your own provider below to replace it.</Alert>
+        : setup.demoAtUrl ? <DemoSignIn url={setup.demoAtUrl} address={f.publicUrl} onDone={reload} />
         : !setup.steps.sso && <p className="muted">No identity provider to hand? Skip this step, finish setup, then try sign-in and JWT with a demo provider on the console's Demo page.</p>}
       <Before items={[
         'In your identity provider, add an OpenID Connect web app.',
