@@ -32,7 +32,20 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/aiup-upgrade-XXXXXX")
 forwards=()
 stop_forwards() { for p in "${forwards[@]:-}"; do [ -n "$p" ] && kill "$p" 2> /dev/null || true; done; forwards=(); }
 cleanup() {
+  local code=$?
   stop_forwards
+  # On failure, what each app said. Neither logs a secret value.
+  if [ "$code" != 0 ] && kubectl config get-contexts "kind-$cluster" > /dev/null 2>&1; then
+    echo "== what the cluster shows"
+    kubectl --context "kind-$cluster" -n "$ns" get pods -o wide || true
+    for d in aiup-console aiup-portal; do
+      echo "-- $d"
+      kubectl --context "kind-$cluster" -n "$ns" logs "deploy/$d" --all-containers --tail=60 2>&1 || true
+    done
+    echo "-- the portal's /healthz"
+    kubectl --context "kind-$cluster" -n "$ns" get --raw "/api/v1/namespaces/$ns/services/aiup-portal:80/proxy/healthz" 2>&1 || true
+    echo
+  fi
   if [ "${KEEP:-}" = 1 ]; then echo "Left the cluster kind-$cluster up (KEEP=1)."; else kind delete cluster --name "$cluster" > /dev/null 2>&1 || true; fi
   rm -rf "$work"
 }
@@ -61,7 +74,8 @@ k() { kubectl --context "kind-$cluster" "$@"; }
 k apply -f "$root/deploy/namespace.yaml"
 
 # The console's keys, and a setup sealed the way the console seals it. Setup itself needs a live tenant, which this
-# cluster has not got; every address in it is under .invalid, so nothing leaves the cluster on its behalf.
+# cluster has not got. Strata Cloud Manager's addresses are a closed port on each pod itself (the portal accepts only
+# paloaltonetworks.com or loopback there), and the rest are under .invalid, so nothing leaves the cluster.
 proxy=$(openssl rand -hex 24)
 key=$(openssl rand -base64 32)
 k -n "$ns" create secret generic aiup-console-env --from-literal=AIUP_PROXY_SECRET="$proxy" --from-literal=AIUP_STATE_KEY="$key"
@@ -72,7 +86,7 @@ import { sealState, stateKey } from '$root/src/console/console-state.js';
 import { newDeliveryKey } from '$root/src/shared/seal.js';
 const s = () => crypto.randomBytes(32).toString('base64url');
 const c = emptyConfig();
-c.endpoints = { authUrl: 'https://auth.invalid/oauth2/access_token', controlUrl: 'https://api.invalid', workspaceUrl: 'https://api.invalid' };
+c.endpoints = { authUrl: 'https://localhost:9/oauth2/access_token', controlUrl: 'https://localhost:9/ai_gw', workspaceUrl: 'https://localhost:9/airs/workspace/v1' };
 Object.assign(c.scm, { clientId: 'upgrade-test@123.iam.panserviceaccount.com', clientSecret: s(), tsgId: '1234567890' });
 Object.assign(c.gateway, { url: 'https://gateway.invalid/v1', portalName: 'Upgrade test' });
 Object.assign(c.portal, { publicUrl: 'https://portal.invalid', sessionSecret: s(), deliveryKey: newDeliveryKey() });
@@ -129,6 +143,7 @@ done
 label=$(jq -r '.live.label // empty' <<< "$pub")
 [ -n "$label" ] || { echo "Publish did not finish: $pub" >&2; exit 1; }
 # The checks reach for a tenant that is not there; that they ran is enough here.
+jq -c '{ run: (.run | { kind, step, label, ok, error }), live, lastGood }' <<< "$pub"
 jq -r '.run.checks[]? | "  check: \(.name): \(if .ok then "passed" else "failed (expected: no tenant)" end)"' <<< "$pub"
 rollout aiup-portal
 forward
