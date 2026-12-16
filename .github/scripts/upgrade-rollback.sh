@@ -98,28 +98,37 @@ EOF
 state=$(AIUP_STATE_KEY="$key" bun "$work/seed.mjs")
 k -n "$ns" create secret generic aiup-console-state --from-literal=state="$state"
 
-# Port forwards to the console and the portal, made again after each rollout (a forward ends with its pod).
+# A port forward to the console, made again after each rollout (a forward ends with its pod). The portal is asked
+# through its Service, as people reach it, so only ready pods answer.
 forward() {
   stop_forwards
   k -n "$ns" port-forward svc/aiup-console 18400:80 > /dev/null 2>&1 & forwards+=($!)
-  k -n "$ns" port-forward svc/aiup-portal 18401:80 > /dev/null 2>&1 & forwards+=($!)
   for _ in $(seq 1 30); do
-    curl -fsS -o /dev/null -H "x-aiup-proxy-secret: $proxy" http://127.0.0.1:18400/healthz 2> /dev/null \
-      && curl -sS -o /dev/null http://127.0.0.1:18401/healthz 2> /dev/null && return 0
+    curl -fsS -o /dev/null -H "x-aiup-proxy-secret: $proxy" http://127.0.0.1:18400/healthz 2> /dev/null && return 0
     sleep 1
   done
-  echo "Could not reach the console and the portal through port forwards." >&2; exit 1
+  echo "Could not reach the console through a port forward." >&2; exit 1
 }
+portal_health() { k get --raw "/api/v1/namespaces/$ns/services/aiup-portal:80/proxy/healthz"; }
 console() { curl -sS --fail-with-body -H "x-aiup-proxy-secret: $proxy" -H 'x-aiup-role: editor' -H 'x-aiup-user: upgrade-test@example.com' "$@"; }
+# Each Deployment rolled out, and its old pods gone, so nothing older answers.
 rollout() {
-  for d in "$@"; do k -n "$ns" rollout status "deploy/$d" --timeout=300s; done
+  local d want
+  for d in "$@"; do
+    k -n "$ns" rollout status "deploy/$d" --timeout=300s
+    want=$(k -n "$ns" get "deploy/$d" -o jsonpath='{.spec.replicas}')
+    for _ in $(seq 1 60); do
+      [ "$(k -n "$ns" get pods -l "app=$d" --no-headers 2> /dev/null | wc -l | tr -d ' ')" = "$want" ] && break
+      sleep 2
+    done
+  done
 }
 
 # The portal serves label on every replica the Service reaches, at version; the console has its setup, with label live.
 expect() {
   local label=$1 version=$2 h me pub
   for _ in 1 2 3 4 5 6; do
-    h=$(curl -fsS http://127.0.0.1:18401/healthz)
+    h=$(portal_health)
     [ "$(jq -r .configRevision <<< "$h")" = "$label" ] || { echo "The portal serves $(jq -r .configRevision <<< "$h"), not $label: $h" >&2; exit 1; }
     [ "$(jq -r .version <<< "$h")" = "$version" ] || { echo "The portal runs $(jq -r .version <<< "$h"), not $version." >&2; exit 1; }
   done
