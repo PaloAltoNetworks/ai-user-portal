@@ -720,9 +720,13 @@ const SsoStep = ({ setup, reload, go, doc }) => {
       actions={<><Back to="gateway" go={go} />
         {!passed && <Button variant="ghost" onClick={() => go('people')}>Skip for now</Button>}
         <CheckButtons passed={passed} busy={busy} onCheck={check} onNext={() => go('people')} /></>}>
-      <Field label="User portal address" help="Where developers will open it, with the path if a proxy serves it under one.">
-        <Input value={f.publicUrl} onChange={set('publicUrl')} invalid={origin?.error ? 'warning' : undefined} placeholder="https://portal.example.com" />
-      </Field>
+      {pv.fixed
+        ? <Field label="User portal address" help="Set by the install, in AIUP_PORTAL_PUBLIC_URL.">
+            <Input value={pv.publicUrl} readOnly />
+          </Field>
+        : <Field label="User portal address" help="Where developers will open it, with the path if a proxy serves it under one.">
+            <Input value={f.publicUrl} onChange={set('publicUrl')} invalid={origin?.error ? 'warning' : undefined} placeholder="https://portal.example.com" />
+          </Field>}
       {origin?.error && <Alert tone="warning">{origin.error}</Alert>}
       {v.demo ? <Alert tone="info">Sign-in uses the demo provider. Once setup is done, add people and see their passwords on Demo. Enter your own provider below to replace it.</Alert>
         : setup.demoAtUrl ? <DemoSignIn url={setup.demoAtUrl} address={f.publicUrl} onDone={reload} />

@@ -29,7 +29,7 @@ import { decisionsConfigFromEnv, evaluateReadiness, routeAssistantQuestion } fro
 import { OnboardError, ATTRIBUTES, connectDirectory, ensureWorkspace, mapGroup, syncAndWait, DEMO_DIRECTORY, DEFAULT_ROSTER, groupName, checkRoster, ensureDirectory, syncRoster, directoryCache } from './onboard.js';
 import {
   loadConfig, saveConfig, portalSettings, configToEnv, envObject, deployFiles, IMAGE, ConfigError, DEFAULT_NAME, emptyConfig, checkPrivateDir, writeAtomic, SESSION_DEFAULTS,
-  text, httpsUrl, backchannelUrl, portalAddress, basePathOf, isEmail, isUserId, JWT_SCOPE, jwtForPeople, jwtLead, outsideJwt, JWT_LEADS, isLocalHost,
+  text, httpsUrl, backchannelUrl, portalAddress, installPortalAddress, basePathOf, isEmail, isUserId, JWT_SCOPE, jwtForPeople, jwtLead, outsideJwt, JWT_LEADS, isLocalHost,
 } from './config.js';
 import setupHtml from '../ui/setup.html' with { type: 'text' };
 import adminHtml from '../ui/admin.html' with { type: 'text' };
@@ -131,10 +131,12 @@ const sameToken = (a, b) => typeof a === 'string' && typeof b === 'string' && cr
 // portal: managed mode, kube.js portalSink: the console publishes the user portal's settings into that Secret and
 // checks the portal at its in-cluster address (publish.js). No secret then reaches any browser, editors' included:
 // every answer has each value the console holds replaced, and the deploy page lists setting names, not values.
+// portalUrl: the user portal's address as the install declares it (AIUP_PORTAL_PUBLIC_URL), '' when it does not. Then it
+// is the address: setup and Demo show it and never ask for it, and an address saved before gives way to it.
 // publishOpts: for tests, createPublisher's allowHttp, pollMs, waitMs and agree.
 // cluster: Deploy to Kubernetes from this computer, for tests: { paths (kubeconfig files), exec (an exec plugin
 // stand-in), resolveImage }.
-export function createAdminConsole({ configPath, store = null, portal = null, publishOpts = {}, cluster: clusterOpts = {}, port, token, basePath = '', proxy = null, docsBase = DOCS_BASE, startCommand = '~/.ai-user-portal/bin/ai-user-portal admin', reuseLaunchCode = false, demo = {}, syncWait = {}, cacheWait = {}, accountWait = {}, decisionsFetch } = {}) {
+export function createAdminConsole({ configPath, store = null, portal = null, publishOpts = {}, cluster: clusterOpts = {}, port, token, basePath = '', proxy = null, portalUrl = '', docsBase = DOCS_BASE, startCommand = '~/.ai-user-portal/bin/ai-user-portal admin', reuseLaunchCode = false, demo = {}, syncWait = {}, cacheWait = {}, accountWait = {}, decisionsFetch } = {}) {
   if (!configPath && !store) throw new Error('configPath is required');
   const base = String(basePath).replace(/\/+$/, '');
   if (base && (!base.startsWith('/') || basePathOf(`http://127.0.0.1${base}`) !== base)) throw new Error('The base path must start with / and have letters, digits and - . _ ~ only, for example /portal/admin.');
@@ -144,6 +146,7 @@ export function createAdminConsole({ configPath, store = null, portal = null, pu
     if (!o || !['https:', 'http:'].includes(o.protocol) || o.origin !== String(proxy.origin).replace(/\/+$/, '')) throw new Error('The public origin must be a scheme and host, such as https://tools.example.com.');
     proxy = { secret: proxy.secret, origin: o.origin };
   }
+  const fixedPortal = installPortalAddress(portalUrl, { proxy: !!proxy });
   // Who is asking, for the request being handled: { role, user } behind a proxy, else the admin on this computer.
   const asker = new AsyncLocalStorage();
   let launchCode = token || newSecret();
@@ -158,9 +161,11 @@ export function createAdminConsole({ configPath, store = null, portal = null, pu
     s.seen = now;
     return true;
   };
+  // The install's address for the user portal, in place of any other.
+  const pinned = c => (fixedPortal && c.portal.publicUrl !== fixedPortal ? { ...c, portal: { ...c.portal, publicUrl: fixedPortal } } : c);
   let cfg = store ? store.load() : loadConfig(configPath);
   // A save the Secret refused (a conflict, a lost permission): the console goes back to what the Secret holds.
-  if (store) store.onRevert = saved => { cfg = saved; };
+  if (store) store.onRevert = saved => { cfg = pinned(saved); };
   const demoAt = demo.keycloak !== undefined ? demoIdp.keycloakAt(demo.keycloak || {}) : demoIdp.keycloakFromEnv(process.env);
   // Before 1.17 the demo provider's address was localhost, which reaches a program on ::1 before Docker's
   // 127.0.0.1. Its saved issuer moves to 127.0.0.1; demoRun makes an old container again.
@@ -174,6 +179,8 @@ export function createAdminConsole({ configPath, store = null, portal = null, pu
     if (next.jwt.trusted) next.jwt.trusted.issuer = move(next.jwt.trusted.issuer);
     if (JSON.stringify(next) !== JSON.stringify(cfg)) { if (store) store.save(next); else saveConfig(configPath, next); cfg = next; }
   }
+  // An address saved before the install declared one gives way to it. demoHeal then lets the demo client allow it.
+  if (pinned(cfg) !== cfg) { if (store) store.save(pinned(cfg)); else saveConfig(configPath, pinned(cfg)); cfg = pinned(cfg); }
   let server;
   const portOf = () => port || server.address()?.port;
 
@@ -416,7 +423,7 @@ export function createAdminConsole({ configPath, store = null, portal = null, pu
   }
 
   async function setupSso(b) {
-    const publicUrl = portalAddress(b.publicUrl, 'User portal address', 'https://portal.example.com');
+    const publicUrl = fixedPortal || portalAddress(b.publicUrl, 'User portal address', 'https://portal.example.com');
     const issuer = httpsUrl(b.issuer, 'Issuer', 'https://login.example.com');
     const clientId = text(b.clientId, 'Client ID');
     const backchannel = String(b.backchannelUrl ?? '').trim()
@@ -1293,7 +1300,7 @@ export function createAdminConsole({ configPath, store = null, portal = null, pu
     if (b.use === false) {
       if (!demoSignsIn()) return demoState();
       const before = cfg.demo.ssoBefore, next = draft();
-      if (before?.sso?.issuer) { next.sso = before.sso; next.portal = { ...next.portal, publicUrl: before.publicUrl || next.portal.publicUrl }; next.steps.sso = before.step || now(); }
+      if (before?.sso?.issuer) { next.sso = before.sso; next.portal = { ...next.portal, publicUrl: fixedPortal || before.publicUrl || next.portal.publicUrl }; next.steps.sso = before.step || now(); }
       else { next.sso = emptyConfig().sso; delete next.steps.sso; }
       next.demo = { ...next.demo, ssoBefore: null };
       save(next);
@@ -1301,11 +1308,11 @@ export function createAdminConsole({ configPath, store = null, portal = null, pu
       if (local) { stopLocal(); if (cfg.steps.sso) await startLocal().catch(() => {}); }
       return demoState();
     }
-    // The user portal's address: the one given, the one saved, or on this computer the preview's. Behind a proxy no
-    // portal runs next to the console, so the admin gives it, and a loopback address is refused.
+    // The user portal's address: the install's, the one given, the one saved, or on this computer the preview's. Behind
+    // a proxy no portal runs next to the console, so the admin gives it, and a loopback address is refused.
     const given = String(b.publicUrl ?? '').trim();
-    const publicUrl = given ? portalAddress(given, 'User portal address', 'https://portal.example.com')
-      : portalAddressHere() || (proxy ? fail(`Enter the user portal address: where people will open it, such as ${PORTAL_EXAMPLE}.`) : 'http://localhost:3000');
+    const publicUrl = fixedPortal || (given ? portalAddress(given, 'User portal address', 'https://portal.example.com')
+      : portalAddressHere() || (proxy ? fail(`Enter the user portal address: where people will open it, such as ${PORTAL_EXAMPLE}.`) : 'http://localhost:3000'));
     if (proxy && isLocalHost(new URL(publicUrl).hostname)) fail(`No user portal runs next to this console. Enter the address people will open, such as ${PORTAL_EXAMPLE}.`);
     await demoUp();
     const next = draft();
@@ -1333,8 +1340,8 @@ export function createAdminConsole({ configPath, store = null, portal = null, pu
     needScm();
     if (demoJob.phase) return setupDemoState();
     // The demo client must allow the user portal's address, so it is saved first.
-    const publicUrl = String(b.publicUrl ?? '').trim() || !cfg.portal.publicUrl
-      ? portalAddress(b.publicUrl, 'User portal address', 'https://portal.example.com') : cfg.portal.publicUrl;
+    const publicUrl = fixedPortal || (String(b.publicUrl ?? '').trim() || !cfg.portal.publicUrl
+      ? portalAddress(b.publicUrl, 'User portal address', 'https://portal.example.com') : cfg.portal.publicUrl);
     const moved = publicUrl !== cfg.portal.publicUrl;
     if (moved) save({ ...draft(), portal: { ...cfg.portal, publicUrl } });
     const s = await demoState();
@@ -1514,7 +1521,8 @@ export function createAdminConsole({ configPath, store = null, portal = null, pu
         portalAccount: { name: cfg.scm.made.name, clientId: cfg.scm.clientId, at: cfg.scm.made.at } }
         : { clientId: cfg.scm.clientId, tsgId: cfg.scm.tsgId, hasSecret: !!cfg.scm.clientSecret, portalAccount: null },
       gateway: { url: cfg.gateway.url, portalName: cfg.gateway.portalName },
-      portal: { publicUrl: cfg.portal.publicUrl },
+      // fixed: the install declares the address (AIUP_PORTAL_PUBLIC_URL), so the step shows it and cannot change it.
+      portal: { publicUrl: cfg.portal.publicUrl, fixed: !!fixedPortal },
       sso: { issuer: cfg.sso.issuer, clientId: cfg.sso.clientId, hasSecret: !!cfg.sso.clientSecret, emailClaim: cfg.sso.emailClaim, backchannelUrl: cfg.sso.backchannelUrl || '', demo: demoSignsIn(), scannedIssuer },
       jwt: jwtState(),
       directory: cfg.directory,

@@ -50,6 +50,13 @@
 <main class="wrap changelog">
 <h1>Changelog</h1>
 <p class="lead">What changed in each release, newest first. To update, run the install command again.</p>
+<article class="rel" id="v1-33-0">
+<div class="when"><a href="#v1-33-0">1.33.0</a><span>16 December 2026</span></div>
+<div class="notes">
+<p>A hosted install can say where the user portal is, so nobody types it in the console.</p>
+<ul><li><strong><code>AIUP_PORTAL_PUBLIC_URL</code> in the ConfigMap <code>aiup-install</code>.</strong> Set it beside <code>AIUP_PUBLIC_ORIGIN</code>, such as <code>https://tools.example.com/portal</code>, and it is the user portal's address. Setup's Sign-in step shows it read-only, marked as set by the install, and Demo's <strong>Use for sign-in</strong> and Publish use it without asking. An address saved before gives way to it when the console starts, and the demo client allows the new address.</li><li><strong>A wrong address stops the console.</strong> It must start with <code>https://</code>, have no <code>?</code> or <code>#</code>, and keep to a plain path, as on the Sign-in step. Otherwise the console does not start and says why.</li><li><strong>Empty means as before.</strong> The release files ship the key empty, so existing installs keep asking for the address on the Sign-in step.</li></ul>
+</div>
+</article>
 <article class="rel" id="v1-32-1">
 <div class="when"><a href="#v1-32-1">1.32.1</a><span>16 December 2026</span></div>
 <div class="notes">

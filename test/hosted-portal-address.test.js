@@ -1,6 +1,7 @@
 // The user portal's address in a hosted console, where no portal runs next to the console: Demo's Use for sign-in
 // asks for it instead of saving http://localhost:3000, a loopback address counts as none, and the demo client allows
-// only the portal's own address. Publish says why it would refuse a setup, and which setup step fixes it.
+// only the portal's own address. Publish says why it would refuse a setup, and which setup step fixes it. An install that
+// declares the address (AIUP_PORTAL_PUBLIC_URL) makes it the address, and setup never asks.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -11,7 +12,7 @@ import { startFakeKeycloak } from '../dev/fake-keycloak.js';
 import { startFakeKube } from '../dev/fake-kube.js';
 import { kubeClient, portalSink } from '../src/cluster/kube.js';
 import { createAdminConsole } from '../src/console/admin.js';
-import { emptyConfig, saveConfig, loadConfig } from '../src/console/config.js';
+import { emptyConfig, saveConfig, loadConfig, installPortalAddress } from '../src/console/config.js';
 import { DEMO_REALM } from '../src/console/demo-idp.js';
 
 const PROXY = 'test-proxy-secret-0123456789abcdef0123456789';
@@ -34,7 +35,7 @@ after(async () => {
 });
 
 // A hosted console with setup done and no sign-in yet; over(c) changes the setup first.
-async function hosted(name, over = c => c) {
+async function hosted(name, over = c => c, { portalUrl = '' } = {}) {
   const configPath = path.join(dir, `${name}.json`);
   const c = emptyConfig();
   c.endpoints = { authUrl: mock.env.SCM_AUTH_URL, controlUrl: mock.env.AIGW_API_BASE_URL, workspaceUrl: mock.env.WORKSPACE_API_URL };
@@ -44,7 +45,7 @@ async function hosted(name, over = c => c) {
   c.setupDone = true;
   saveConfig(configPath, over(c));
   const sink = portalSink({ kube: kubeClient({ base: kube.base, namespace: 'aiup', token: () => 'sa' }), serviceUrl: 'http://127.0.0.1:9' });
-  const s = createAdminConsole({ configPath, portal: sink, proxy: { secret: PROXY, origin: ORIGIN },
+  const s = createAdminConsole({ configPath, portal: sink, proxy: { secret: PROXY, origin: ORIGIN }, portalUrl,
     demo: { docker: async () => { throw new Error('no Docker'); }, keycloak: { url: kc.url, adminUser: 'kcadmin', adminPassword: KC_PASSWORD }, readySeconds: 1 } });
   servers.push(s);
   await new Promise(r => s.listen(0, '127.0.0.1', r));
@@ -108,4 +109,42 @@ test('an address the portal refuses: Publish names it and links to Sign-in, befo
   assert.equal(r.status, 400);
   assert.deepEqual([r.body.code, r.body.error], ['PORTAL_ADDRESS', view.refused.error]);
   assert.equal(kube.secret('aiup-portal-config').data?.['config.json'], undefined, 'nothing written');
+});
+
+test('the install\'s address: saved at startup in place of another, shown as fixed, and used for every sign-in', async () => {
+  const c = await hosted('install-address', cfg => { cfg.portal.publicUrl = 'https://old.example.com'; return cfg; }, { portalUrl: `${PORTAL}/` });
+  assert.equal(c.cfg().portal.publicUrl, PORTAL, 'saved at startup');
+  const setup = (await c.get('/api/setup')).body;
+  assert.deepEqual(setup.values.portal, { publicUrl: PORTAL, fixed: true });
+  const s = await started(c);
+  assert.equal(s.publicUrl, PORTAL, 'Demo does not ask');
+  assert.deepEqual(redirects(), [`${PORTAL}/auth/callback`]);
+  // An address in the request gives way to the install's.
+  let r = await c.post('/api/demo/sign-in', { use: true, publicUrl: 'https://elsewhere.example.com' });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.deepEqual([r.body.signIn, c.cfg().portal.publicUrl], [true, PORTAL]);
+  r = await c.post('/api/setup/sso/demo', { publicUrl: 'https://elsewhere.example.com' });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(c.cfg().portal.publicUrl, PORTAL);
+  assert.deepEqual(redirects(), [`${PORTAL}/auth/callback`]);
+});
+
+test('without the install\'s address, setup asks as before', async () => {
+  const c = await hosted('install-empty', cfg => cfg, { portalUrl: '  ' });
+  assert.deepEqual((await c.get('/api/setup')).body.values.portal, { publicUrl: '', fixed: false });
+});
+
+test('an install address the portal would refuse stops the console', async () => {
+  assert.equal(installPortalAddress(''), '');
+  assert.equal(installPortalAddress(`${PORTAL}/`, { proxy: true }), PORTAL);
+  assert.throws(() => installPortalAddress('http://portal.example.com', { proxy: true }), /AIUP_PORTAL_PUBLIC_URL must start with https:\/\//);
+  assert.throws(() => installPortalAddress(`${PORTAL}?x=1`, { proxy: true }), /AIUP_PORTAL_PUBLIC_URL cannot have a \? or # part/);
+  assert.throws(() => installPortalAddress('http://localhost:3000', { proxy: true }), /no user portal runs next to a console behind a proxy/);
+  assert.equal(installPortalAddress('http://localhost:3000'), 'http://localhost:3000', 'a console on this computer may use its preview');
+  assert.throws(() => createAdminConsole({ configPath: path.join(dir, 'bad.json'), proxy: { secret: PROXY, origin: ORIGIN }, portalUrl: 'portal.example.com' }), /AIUP_PORTAL_PUBLIC_URL is not a URL/);
+  // The binary refuses before it does anything else, and says which setting.
+  const p = Bun.spawn(['bun', 'src/main.js', 'admin', '--hosted', '--public-origin', ORIGIN], { stdout: 'pipe', stderr: 'pipe',
+    env: { PATH: process.env.PATH, HOME: process.env.HOME, AIUP_NO_OPEN: '1', AIUP_PROXY_SECRET: PROXY, AIUP_STATE_KEY: 'x'.repeat(44), AIUP_PORTAL_PUBLIC_URL: 'http://portal.example.com' } });
+  assert.equal(await p.exited, 2);
+  assert.match(await new Response(p.stderr).text(), /AIUP_PORTAL_PUBLIC_URL must start with https:\/\//);
 });
