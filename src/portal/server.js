@@ -12,7 +12,7 @@ import pkg from '../../package.json' with { type: 'json' };
 import { createGateway, gatewayConfigFromEnv, HttpError, isLoopback } from '../shared/gateway.js';
 import { checkDeliveryKey, deliveryFingerprint, openSealed, sealId, serviceSeal } from '../shared/seal.js';
 import { createRevealLog, LATE_MS } from './reveals.js';
-import { SESSION_DEFAULTS, basePathOf } from '../console/config.js';
+import { SESSION_DEFAULTS, CLAUDE_CODE_AUTH_PATTERNS, basePathOf } from '../console/config.js';
 import { decisionsConfigFromEnv, guideModelSelection, routeAssistantQuestion } from '../shared/decisions.js';
 // Text imports put the UI inside the compiled binary, so the binary needs no files beside it.
 // The styles (app.css) and the shared building blocks (shared.jsx) are inlined into the page at startup.
@@ -143,6 +143,38 @@ const LOOPBACK_PEERS = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
 export function createApp(env = process.env, opts = {}) {
   const port = Number(env.PORT) || 3000;
   const trim = u => (u || '').replace(/\/+$/, '');
+  const ccAuth = env.CLAUDE_CODE_AUTH || '';
+  if (ccAuth && !['off', ...CLAUDE_CODE_AUTH_PATTERNS].includes(ccAuth)) {
+    throw new Error('CLAUDE_CODE_AUTH must be api_key, jwt, oauth or off');
+  }
+  const ccOauthIssuer = trim(env.CLAUDE_CODE_OAUTH_ISSUER);
+  if (ccOauthIssuer) {
+    let u; try { u = new URL(ccOauthIssuer); } catch { u = null; }
+    if (!u || u.username || u.password || !(u.protocol === 'https:' || (u.protocol === 'http:' && isLoopback(ccOauthIssuer)))) {
+      throw new Error('CLAUDE_CODE_OAUTH_ISSUER must be an https:// URL (http:// is allowed only for localhost) with no user name or password');
+    }
+  }
+  if (env.CLAUDE_CODE_PROVIDER && /\s/.test(env.CLAUDE_CODE_PROVIDER)) {
+    throw new Error('CLAUDE_CODE_PROVIDER cannot contain whitespace');
+  }
+  if (env.CLAUDE_CODE_MODEL && /\s/.test(env.CLAUDE_CODE_MODEL)) {
+    throw new Error('CLAUDE_CODE_MODEL cannot contain whitespace');
+  }
+  if (env.CLAUDE_CODE_OAUTH_SCOPES && !/^[\x21-\x7e]+( [\x21-\x7e]+)*$/.test(env.CLAUDE_CODE_OAUTH_SCOPES)) {
+    throw new Error('CLAUDE_CODE_OAUTH_SCOPES must be scope names split by single spaces');
+  }
+  const claudeCode = CLAUDE_CODE_AUTH_PATTERNS.includes(ccAuth) ? {
+    authPattern: ccAuth,
+    baseUrl: trim(env.GATEWAY_URL).replace(/\/v1$/, ''),
+    provider: env.CLAUDE_CODE_PROVIDER || null,
+    model: env.CLAUDE_CODE_MODEL || null,
+    apiKeyHelper: ccAuth === 'jwt' || ccAuth === 'oauth' ? (env.CLAUDE_CODE_API_KEY_HELPER || null) : null,
+    oauth: ccAuth === 'oauth' ? {
+      issuer: trim(env.CLAUDE_CODE_OAUTH_ISSUER || env.OIDC_ISSUER || '') || null,
+      clientId: env.CLAUDE_CODE_OAUTH_CLIENT_ID || null,
+      scopes: env.CLAUDE_CODE_OAUTH_SCOPES || null,
+    } : null,
+  } : null;
   const gw = createGateway(gatewayConfigFromEnv(env));
   const { cached } = gw;
   const cfg = {
@@ -173,6 +205,8 @@ export function createApp(env = process.env, opts = {}) {
       jwtFirst: env.JWT_AUTH === 'first',
       // Whether /v1/decisions is configured on this portal (otherwise guidance & routing use local fallbacks).
       decisions: decisionsConfigFromEnv(env).enabled,
+      // Optional Claude Code authentication setup shown on Getting started when configured.
+      ...(claudeCode && { claudeCode }),
     },
     decisions: decisionsConfigFromEnv(env),
     // JWT_AUTH=on: people get an access token from the SSO provider here, to call AI Gateway with instead of a key.

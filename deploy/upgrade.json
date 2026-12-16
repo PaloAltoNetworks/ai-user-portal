@@ -1,17 +1,9 @@
 {
-  "version": "v1.34.0",
+  "version": "v1.35.0",
   "unattended": true,
   "install": {
-    "changed": true,
-    "newSettings": [
-      {
-        "key": "AIUP_UPDATE_CHECK",
-        "where": "aiup-install",
-        "required": false,
-        "default": "",
-        "doc": "off stops the console asking GitHub once a day whether a newer release is out. Empty: it asks, and only says so."
-      }
-    ]
+    "changed": false,
+    "newSettings": []
   },
   "rbac": { "changed": false },
   "state": { "migration": "none", "minFrom": "v1.30.0" },

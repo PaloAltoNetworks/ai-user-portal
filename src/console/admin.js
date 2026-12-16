@@ -29,6 +29,7 @@ import { decisionsConfigFromEnv, evaluateReadiness, routeAssistantQuestion } fro
 import { OnboardError, ATTRIBUTES, connectDirectory, ensureWorkspace, mapGroup, syncAndWait, DEMO_DIRECTORY, DEFAULT_ROSTER, groupName, checkRoster, ensureDirectory, syncRoster, directoryCache } from './onboard.js';
 import {
   loadConfig, saveConfig, portalSettings, configToEnv, envObject, deployFiles, IMAGE, ConfigError, DEFAULT_NAME, emptyConfig, checkPrivateDir, writeAtomic, SESSION_DEFAULTS,
+  CLAUDE_CODE_AUTH_PATTERNS, CLAUDE_CODE_DEFAULTS,
   text, httpsUrl, backchannelUrl, portalAddress, installPortalAddress, basePathOf, isEmail, isUserId, JWT_SCOPE, jwtForPeople, jwtLead, outsideJwt, JWT_LEADS, isLocalHost,
 } from './config.js';
 import setupHtml from '../ui/setup.html' with { type: 'text' };
@@ -1464,6 +1465,38 @@ export function createAdminConsole({ configPath, store = null, portal = null, up
     return { ok: true, decisions: { enabled: true, model, hasApiKey: true } };
   }
 
+  function setupClaudeCode(b) {
+    const enabled = b.enabled !== false;
+    const next = draft();
+    if (!enabled) {
+      next.claudeCode = { ...CLAUDE_CODE_DEFAULTS, enabled: false };
+      save(next);
+      return { ok: true, claudeCode: next.claudeCode };
+    }
+    const authPattern = typeof b.authPattern === 'string' ? b.authPattern.trim() : '';
+    if (!CLAUDE_CODE_AUTH_PATTERNS.includes(authPattern)) fail('Choose api_key, jwt or oauth for the Claude Code auth pattern.');
+    const provider = text(b.provider, 'Provider slug', { required: false, max: 120 });
+    if (/\s|["']/.test(provider)) fail('Provider slug cannot contain spaces or quotes.');
+    const model = text(b.model, 'Default model', { required: false, max: 200 });
+    if (/\s|["']/.test(model)) fail('Default model cannot contain spaces or quotes.');
+    const apiKeyHelper = authPattern === 'jwt' || authPattern === 'oauth'
+      ? text(b.apiKeyHelper, 'Token helper command', { required: false, max: 500 })
+      : '';
+    let oauthIssuer = '', oauthClientId = '', oauthScopes = '';
+    if (authPattern === 'oauth') {
+      const rawOauthIssuer = String(b.oauthIssuer ?? '').trim();
+      oauthIssuer = rawOauthIssuer ? httpsUrl(rawOauthIssuer, 'OAuth issuer', 'https://login.example.com') : '';
+      oauthClientId = text(b.oauthClientId, 'OAuth client ID', { required: false, max: 200 });
+      oauthScopes = text(b.oauthScopes, 'OAuth scopes', { required: false, max: 200 });
+      if (oauthScopes && (!/^[\x21-\x7e]+( [\x21-\x7e]+)*$/.test(oauthScopes) || /["\\]/.test(oauthScopes))) {
+        fail('OAuth scopes must be one or more scope names split by single spaces, without quotes.');
+      }
+    }
+    next.claudeCode = { enabled: true, authPattern, provider, model, apiKeyHelper, oauthIssuer, oauthClientId, oauthScopes };
+    save(next);
+    return { ok: true, claudeCode: next.claudeCode };
+  }
+
   // Batched `noul` readiness checks over the selected workspace (or first workspace) and tenant setup state.
   // Falls back deterministically when /v1/decisions is unconfigured or unavailable on the customer's gateway.
   async function readinessInfo(params) {
@@ -1531,6 +1564,7 @@ export function createAdminConsole({ configPath, store = null, portal = null, up
       keyAdmin: { clientId: cfg.keyAdmin.clientId, tsgId: cfg.keyAdmin.tsgId, hasSecret: !!cfg.keyAdmin.clientSecret },
       serviceKeys: cfg.serviceKeys,
       decisions: { enabled: !!cfg.decisions?.enabled, model: cfg.decisions?.model || '', hasApiKey: !!cfg.decisions?.apiKey },
+      claudeCode: { ...CLAUDE_CODE_DEFAULTS, ...(cfg.claudeCode || {}) },
       sessions: { hours: cfg.sessions?.hours ?? SESSION_DEFAULTS.hours, idleMinutes: cfg.sessions?.idleMinutes ?? SESSION_DEFAULTS.idleMinutes },
     },
     steps: Object.fromEntries(Object.keys(STEP_NAMES).map(s => [s, !!cfg.steps[s]])),
@@ -2300,6 +2334,7 @@ export function createAdminConsole({ configPath, store = null, portal = null, up
       'POST /api/keys/jwt': () => (body.enabled === false ? jwtOff() : jwtOn(body)),
       'GET /api/readiness': () => readinessInfo(url.searchParams),
       'POST /api/settings/decisions': () => setupDecisions(body),
+      'POST /api/settings/claude-code': () => setupClaudeCode(body),
       'POST /api/settings/sessions': () => setupSessions(body),
       'POST /api/assistant/route': () => consoleAssistantRoute(body),
     }[route];

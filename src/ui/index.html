@@ -68,6 +68,9 @@
   .guide-meta { font-size: var(--text-xs); line-height: 18px; color: var(--muted); }
   .guide-reasons { margin: 0; padding-left: 18px; font-size: 13px; line-height: 19px; color: var(--ink-2); }
   .assist-section { margin-top: var(--space-6); }
+  .cc-section { margin-top: var(--space-6); }
+  .cc-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); }
+  .cc-note { font-size: 13px; line-height: 18px; color: var(--muted); }
 
   /* Boot skeleton: the same frame as the first screen */
   .boot-brand { display: flex; align-items: center; gap: 10px; color: var(--accent); }
@@ -125,6 +128,121 @@ const postJson = async (path, body) => {
   const data = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(data.error || `Request failed (${r.status})`);
   return data;
+};
+
+/* ── Claude Code (on Getting started) ───────────────────────────────────── */
+const CLAUDE_CODE_LABELS = { api_key: 'API key', jwt: 'JWT', oauth: 'OAuth / SSO' };
+const CLAUDE_CODE_DESC = {
+  api_key: 'Connect Claude Code to AI Gateway with your API key.',
+  jwt: 'Connect Claude Code to AI Gateway with a short-lived token from your company sign-in.',
+  oauth: 'Connect Claude Code to AI Gateway with OAuth / SSO.',
+};
+const exportShellValue = v => {
+  const s = String(v);
+  return s.includes('\n')
+    ? `$'${s.replaceAll('\\', '\\\\').replaceAll("'", "\\'").replaceAll('\n', '\\n')}'`
+    : `'${s.replaceAll("'", "'\\''")}'`;
+};
+
+const ClaudeCodeSection = ({ ws, me, catalog }) => {
+  const { config } = me;
+  const cc = config.claudeCode;
+  if (!cc) return null;
+  const pattern = cc.authPattern;
+  const baseUrl = cc.baseUrl;
+  const model = cc.model || catalog.data?.models?.[0]?.id || '';
+  const workspaceHeader = me.workspaces?.length > 1 && ws?.slug ? `x-portkey-workspace: ${ws.slug}` : '';
+  const providerHeader = cc.provider ? `x-portkey-provider: ${cc.provider}` : '';
+
+  const env = { ANTHROPIC_BASE_URL: baseUrl };
+  const settings = {};
+  let cmd = '';
+  let highlight = [];
+  let note = null;
+  let action = null;
+  let oauthRows = [];
+
+  if (pattern === 'api_key') {
+    env.ANTHROPIC_AUTH_TOKEN = 'YOUR_API_KEY';
+    env.ANTHROPIC_CUSTOM_HEADERS = ['Authorization: Bearer YOUR_API_KEY', providerHeader].filter(Boolean).join('\n');
+    if (model) { env.ANTHROPIC_MODEL = model; settings.model = model; }
+    settings.env = env;
+    cmd = [
+      `export ANTHROPIC_BASE_URL=${exportShellValue(baseUrl)}`,
+      "export ANTHROPIC_AUTH_TOKEN='YOUR_API_KEY'",
+      `export ANTHROPIC_CUSTOM_HEADERS=${exportShellValue(env.ANTHROPIC_CUSTOM_HEADERS)}`,
+      ...(model ? [`export ANTHROPIC_MODEL=${exportShellValue(model)}`] : []),
+      'claude',
+    ].join('\n');
+    highlight = ['YOUR_API_KEY'];
+    action = <Button size="sm" href="#keys">View keys</Button>;
+  } else if (pattern === 'jwt') {
+    if (cc.apiKeyHelper) {
+      settings.apiKeyHelper = cc.apiKeyHelper;
+      const customHeaders = [providerHeader, workspaceHeader].filter(Boolean);
+      if (customHeaders.length) env.ANTHROPIC_CUSTOM_HEADERS = customHeaders.join('\n');
+      if (model) { env.ANTHROPIC_MODEL = model; settings.model = model; }
+      settings.env = env;
+      cmd = 'claude';
+      note = 'apiKeyHelper runs automatically to refresh short-lived JWTs from your company sign-in.';
+    } else {
+      env.ANTHROPIC_AUTH_TOKEN = 'YOUR_TOKEN';
+      env.ANTHROPIC_CUSTOM_HEADERS = ['Authorization: Bearer YOUR_TOKEN', providerHeader, workspaceHeader].filter(Boolean).join('\n');
+      if (model) { env.ANTHROPIC_MODEL = model; settings.model = model; }
+      settings.env = env;
+      cmd = [
+        `export ANTHROPIC_BASE_URL=${exportShellValue(baseUrl)}`,
+        "export ANTHROPIC_AUTH_TOKEN='YOUR_TOKEN'",
+        `export ANTHROPIC_CUSTOM_HEADERS=${exportShellValue(env.ANTHROPIC_CUSTOM_HEADERS)}`,
+        ...(model ? [`export ANTHROPIC_MODEL=${exportShellValue(model)}`] : []),
+        'claude',
+      ].join('\n');
+      highlight = ['YOUR_TOKEN'];
+      note = 'Tokens come from your company sign-in and last about an hour.';
+    }
+    if (config.jwt) {
+      action = <Button size="sm" href="#keys">{heldToken ? 'View token' : 'Get a token'}</Button>;
+    }
+  } else if (pattern === 'oauth') {
+    if (cc.apiKeyHelper) settings.apiKeyHelper = cc.apiKeyHelper;
+    const oauthProvider = cc.provider ? `x-portkey-provider: ${cc.provider}` : 'x-portkey-provider: anthropic';
+    const customHeaders = [oauthProvider, workspaceHeader].filter(Boolean);
+    env.ANTHROPIC_CUSTOM_HEADERS = customHeaders.join('\n');
+    if (model) { env.ANTHROPIC_MODEL = model; settings.model = model; }
+    settings.env = env;
+    cmd = cc.apiKeyHelper ? 'claude' : [
+      `export ANTHROPIC_BASE_URL=${exportShellValue(baseUrl)}`,
+      `export ANTHROPIC_CUSTOM_HEADERS=${exportShellValue(env.ANTHROPIC_CUSTOM_HEADERS)}`,
+      ...(model ? [`export ANTHROPIC_MODEL=${exportShellValue(model)}`] : []),
+      'claude',
+    ].join('\n');
+    oauthRows = [
+      cc.oauth?.issuer && ['Issuer', <CopyCell value={cc.oauth.issuer} label="Copy OAuth issuer" small />],
+      cc.oauth?.clientId && ['Client ID', <CopyCell value={cc.oauth.clientId} label="Copy OAuth client ID" small />],
+      cc.oauth?.scopes && ['Scopes', <Code>{cc.oauth.scopes}</Code>],
+    ].filter(Boolean);
+    if (cc.apiKeyHelper) note = 'apiKeyHelper handles SSO token exchange when Claude Code starts.';
+  }
+
+  const settingsJson = JSON.stringify(settings, null, 2);
+
+  return (
+    <Section className="cc-section" title="Claude Code"
+      description={CLAUDE_CODE_DESC[pattern] || 'Connect Claude Code to AI Gateway.'}
+      actions={<Tag tone="accent">{CLAUDE_CODE_LABELS[pattern] || pattern}</Tag>}>
+      <div className="stack">
+        {oauthRows.length > 0 && <KeyValue rows={oauthRows} />}
+        <CodeBlock name="~/.claude/settings.json" code={settingsJson} />
+        <Terminal nowrap label="Quick start" highlight={highlight}>{cmd}</Terminal>
+        {(action || note) && (
+          <div className="cc-actions">
+            {action}
+            {note && <span className="cc-note">{note}</span>}
+          </div>
+        )}
+      </div>
+    </Section>
+  );
 };
 
 /* ── Assistant router (on Getting started) ──────────────────────────────── */
@@ -251,6 +369,7 @@ const GetStartedPage = ({ ws, me }) => {
         { title: 'Send a request', state: seen ? 'done' : first ? 'current' : keys.data === undefined && !keys.error ? 'todo' : hasKey || config.jwt ? 'current' : 'locked',
           body: <><Terminal nowrap highlight={[cred]}>{curl}</Terminal>{requestRow}</> },
       ]} />
+      {config.claudeCode && <ClaudeCodeSection ws={ws} me={me} catalog={catalog} />}
       <AssistantRouter ws={ws} me={me} />
     </div>
   );
