@@ -127,13 +127,19 @@ test('behind a proxy, no page offers what the server refuses there, and the port
   const local = demo.indexOf("'api/deploy/local'");
   assert.ok(local > 0 && demo.lastIndexOf('onThisComputer() ?', local) > 0, 'Try it on this machine is not behind onThisComputer()');
   assert.equal(demo.split("'api/deploy/local'").length, 2, 'DemoPage calls the preview from one place only');
-  assert.match(demo, /me\.managed \? \(live\s*\? <Button[^>]*href=\{me\.publicUrl\}[^]*?Go to Publish/);
+  assert.match(demo, /me\.managed \? \(live\s*\? <Button[^>]*href=\{d\.publicUrl\}[^]*?Go to Publish/);
   // Deploy: Your cluster needs this computer's kubeconfig.
   assert.match(adminHtml, /const targetsHere = \(\) => TARGETS\.filter\(t => t\.value !== 'cluster' \|\| onThisComputer\(\)\)/);
   assert.ok(!slice('const DeployPage =', '/* ── Readiness').includes('TARGETS.map'), 'DeployPage lists every target');
   // Publish: Open the user portal once a revision is live; the sidebar links to it too.
-  assert.match(slice('const PublishPage =', 'const deploySteps'), /\{p\.live && me\.publicUrl && <Button href=\{me\.publicUrl\}[^>]*>Open the user portal<\/Button>\}/);
+  assert.match(slice('const PublishPage =', 'const deploySteps'), /\{p\.live && portalUrl && <Button href=\{portalUrl\}[^>]*>Open the user portal<\/Button>\}/);
   assert.match(slice('function App()', 'sessionReady'), /\{portalUrl && <a className="side-link" href=\{portalUrl\}/);
+  // A refusal the Sign-in step fixes links there, as Keys links to the key admin step; Publish waits while refused.
+  assert.match(adminHtml, /<Button size="sm" href="setup#sso">\{SETUP_FIX\[r\.code\]\}<\/Button>/);
+  assert.match(slice('const PublishPage =', 'const deploySteps'), /disabled=\{!me\.signIn \|\| running \|\| !!p\.refused\}/);
+  // Demo: behind a proxy with no address saved, Use for sign-in asks for it and sends it.
+  assert.match(demo, /const askAddress = !d\.signIn && !onThisComputer\(\) && !d\.publicUrl;/);
+  assert.match(demo, /'api\/demo\/sign-in', \{ use: true, \.\.\.\(askAddress && \{ publicUrl: address\.trim\(\) \}\) \}/);
   // Setup: with a demo provider at an address, Sign-in offers it.
   assert.match(read('../src/ui/setup.html'), /setup\.demoAtUrl \? <DemoSignIn url=\{setup\.demoAtUrl\}/);
 });

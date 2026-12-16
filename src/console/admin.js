@@ -77,6 +77,7 @@ const LINK_USED = 'This link was already used, a newer link was printed, or it i
 const STEP_NAMES = { scm: 'Service account', gateway: 'Gateway', sso: 'Sign-in', people: 'People', keyadmin: 'Key admin', servicekeys: 'Service keys' };
 // Sign-in can wait: the portal needs it before it goes live, not to finish setup.
 const REQUIRED_STEPS = ['scm', 'gateway'];
+const PORTAL_EXAMPLE = 'https://tools.example.com/portal';
 // Where a deployed portal can record which key values it has shown, so each is shown once across restarts and replicas.
 const LASTING = ['file', 'kubernetes'];
 const BODY_LIMIT = 64 * 1024;
@@ -473,6 +474,8 @@ export function createAdminConsole({ configPath, store = null, portal = null, pu
     next.sso = { ...next.sso, issuer, clientId, clientSecret, emailClaim, backchannelUrl: backchannel };
     next.steps.sso = now();
     save(next);
+    // Signing in with the demo provider at a new address: its client must allow that address.
+    if (demoSignsIn() && cfg.demo.at) await demoAllow();
     // Whether AI Gateway already takes this provider's tokens: then people get one in the user portal at once.
     const outside = await checkOutsideTrust(issuer);
     return { ok: true, redirectUri: `${publicUrl}/auth/callback`, credentials, jwt: jwtState(outside) };
@@ -1071,8 +1074,21 @@ export function createAdminConsole({ configPath, store = null, portal = null, pu
   const demoDockerLeftText = () => `This setup has a demo provider in Docker${cfg.demo.port ? ` on port ${cfg.demo.port}` : ''}. Open the admin console without ${demoIdp.DEMO_ENV.url}, remove it on Demo, then come back.`;
   const demoNotDocker = () => { if (demoDockerLeft()) fail(demoDockerLeftText()); };
   const demoKc = () => (demoAt ? demoIdp.keycloakAdmin(demoAt.url, demoAt.adminPassword, fetch, demoAt.adminUser) : demoIdp.keycloakAdmin(demoBase(), cfg.demo.adminPassword));
-  const demoRedirects = () => [...new Set([...Array.from({ length: 11 }, (_, i) => `http://localhost:${3000 + i}/auth/callback`),
+  // The preview's addresses on this computer, and the user portal's. Behind a proxy there is no preview, so a hosted
+  // demo realm sends people back to the portal's own address only.
+  const demoRedirects = () => [...new Set([...(proxy ? [] : Array.from({ length: 11 }, (_, i) => `http://localhost:${3000 + i}/auth/callback`)),
     ...(cfg.portal.publicUrl ? [`${cfg.portal.publicUrl}/auth/callback`] : [])])];
+  // The demo client must allow the user portal's address, which may have changed a moment ago.
+  const demoAllow = async () => {
+    try { await demoIdp.provision(demoKc(), { clientSecret: cfg.demo.clientSecret, redirectUris: demoRedirects(), orgId: (await orgIds(gateway(), 'The service account', 'View Only Administrator'))[0] }); }
+    catch (err) { fail(demoFail(err, 'allow the user portal\'s address')); }
+  };
+  // The user portal's saved address, as far as the console can use it: behind a proxy no portal runs next to the
+  // console, so a loopback address saved earlier counts as none.
+  const portalAddressHere = () => {
+    const u = cfg.portal.publicUrl;
+    return proxy && u && isLocalHost(new URL(u).hostname) ? '' : u;
+  };
   const demoFail = (err, doing) => (err instanceof Fail ? err.message : err instanceof demoIdp.KeycloakError ? err.message
     : err.code === 'NO_DOCKER' ? 'Demo mode needs Docker. Install Docker Desktop, start it, then try again.' : `The demo provider could not ${doing}: ${err.message}`);
   async function demoContainer() {
@@ -1120,7 +1136,7 @@ export function createAdminConsole({ configPath, store = null, portal = null, pu
       signIn: demoSignsIn(), otherSignIn: !demoSignsIn() && cfg.steps.sso ? cfg.sso.issuer : null, before: cfg.demo.ssoBefore?.sso?.issuer || null,
       keyAdmin: !!(cfg.keyAdmin.clientId && cfg.keyAdmin.clientSecret),
       jwt: { on: demoJwt(), other: cfg.jwt.enabled && !demoJwt() ? cfg.jwt.issuer : null },
-      local: localState(), gatewayUrl: cfg.gateway.url,
+      local: localState(), gatewayUrl: cfg.gateway.url, publicUrl: portalAddressHere() || null,
     };
   }
   // Keycloak answers its OpenID configuration once it is ready to sign people in.
@@ -1286,16 +1302,20 @@ export function createAdminConsole({ configPath, store = null, portal = null, pu
       if (local) { stopLocal(); if (cfg.steps.sso) await startLocal().catch(() => {}); }
       return demoState();
     }
+    // The user portal's address: the one given, the one saved, or on this computer the preview's. Behind a proxy no
+    // portal runs next to the console, so the admin gives it, and a loopback address is refused.
+    const given = String(b.publicUrl ?? '').trim();
+    const publicUrl = given ? portalAddress(given, 'User portal address', 'https://portal.example.com')
+      : portalAddressHere() || (proxy ? fail(`Enter the user portal address: where people will open it, such as ${PORTAL_EXAMPLE}.`) : 'http://localhost:3000');
+    if (proxy && isLocalHost(new URL(publicUrl).hostname)) fail(`No user portal runs next to this console. Enter the address people will open, such as ${PORTAL_EXAMPLE}.`);
     await demoUp();
     const next = draft();
     if (!demoSignsIn()) next.demo = { ...next.demo, ssoBefore: cfg.steps.sso ? { sso: cfg.sso, publicUrl: cfg.portal.publicUrl, step: cfg.steps.sso } : null };
     next.sso = { issuer: demoIssuer(), clientId: demoIdp.DEMO_CLIENT, clientSecret: cfg.demo.clientSecret, emailClaim: 'email', backchannelUrl: demoBackchannel() };
-    next.portal = { ...next.portal, publicUrl: next.portal.publicUrl || 'http://localhost:3000', sessionSecret: next.portal.sessionSecret || crypto.randomBytes(48).toString('base64url') };
+    next.portal = { ...next.portal, publicUrl, sessionSecret: next.portal.sessionSecret || crypto.randomBytes(48).toString('base64url') };
     next.steps.sso = now();
     save(next);
-    // The demo client must allow the user portal's address, which may have changed a moment ago.
-    try { await demoIdp.provision(demoKc(), { clientSecret: cfg.demo.clientSecret, redirectUris: demoRedirects(), orgId: (await orgIds(gateway(), 'The service account', 'View Only Administrator'))[0] }); }
-    catch (err) { fail(demoFail(err, 'allow the user portal\'s address')); }
+    await demoAllow();
     audit('demo.signin', { outcome: 'ok', use: true });
     await restart();
     return demoState();

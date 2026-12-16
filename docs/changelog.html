@@ -57,6 +57,13 @@
 <ul><li><strong>Claude Code auth patterns in the admin console.</strong> Under Settings, enable Claude Code and choose API key, JWT, or OAuth/SSO authentication, with optional provider slug, default model, token helper command, and OAuth issuer, client ID, and scopes.</li><li><strong>Ready-to-copy setup in the user portal.</strong> When enabled, Get started shows a Claude Code section with <code>~/.claude/settings.json</code> and a launch command tailored to the configured auth pattern, active workspace, and default model.</li><li><strong>Deploy and runtime support.</strong> The admin console writes the <code>CLAUDE_CODE_*</code> settings into Docker, Kubernetes, and Linux deploy files and hosted cluster Secrets, and the user portal validates them at startup.</li></ul>
 </div>
 </article>
+<article class="rel" id="v1-32-1">
+<div class="when"><a href="#v1-32-1">1.32.1</a><span>16 December 2026</span></div>
+<div class="notes">
+<p>A hosted console no longer saves an address the portal refuses.</p>
+<ul><li><strong>Use for sign-in asks for the address.</strong> In a hosted console with no user portal address saved, Demo asks for it before <strong>Use for sign-in</strong>. Before, it saved <code>http://localhost:3000</code>, which Publish refused. An address on <code>localhost</code> saved earlier counts as none, so Demo asks for the real one.</li><li><strong>Publish says where to fix it.</strong> When the portal would refuse the setup, Publish says so before you click, names the setting, and links to setup's Sign-in step to fix the address or sign-in. Deploy to Kubernetes links there too.</li><li><strong>The demo client allows only the portal.</strong> Behind a proxy, the demo realm sends people back to the user portal's address alone, not to <code>localhost</code> preview addresses. Changing the address on setup's Sign-in step while the demo provider signs people in updates its client too.</li></ul>
+</div>
+</article>
 <article class="rel" id="v1-32-0">
 <div class="when"><a href="#v1-32-0">1.32.0</a><span>16 December 2026</span></div>
 <div class="notes">

@@ -24,11 +24,15 @@ export function createPublisher({ sink, cfg, save, audit, checks, who = () => nu
   const S = () => (typeof sink === 'function' ? sink() : sink) || (() => { throw Object.assign(new Error('Deploy first: nothing has been published to a cluster yet.'), { status: 400 }); })();
   let run = null;   // the publish or rollback in progress, or the last one: { kind, step, label, ok, error, checks, at }
 
+  // A refusal about the portal's address or sign-in names the setup step that sets it, and carries a code the page
+  // links to that step with.
   const settingsOf = c => {
     const doc = { revision: 1, settings: c };
     try { return parseConfigFile(JSON.stringify(doc), { allowHttp }).settings; } catch (err) {
-      if (err instanceof ConfigFileError) throw Object.assign(new Error(`The portal would refuse these settings: ${err.message}`), { status: 400 });
-      throw err;
+      if (!(err instanceof ConfigFileError)) throw err;
+      const code = err.key === 'PUBLIC_URL' ? 'PORTAL_ADDRESS' : /^OIDC_/.test(err.key || '') ? 'SIGN_IN' : null;
+      const where = code === 'PORTAL_ADDRESS' ? ' Set the user portal address in Setup, on the Sign-in step.' : code === 'SIGN_IN' ? ' Set up sign-in in Setup, on the Sign-in step.' : '';
+      throw Object.assign(new Error(`The portal would refuse these settings: ${err.message}${where}`), { status: 400, ...(code && { code }) });
     }
   };
   const nextRevision = live => Math.max(live?.revision || 0, cfg().publish?.live?.revision || 0, cfg().publish?.lastGood?.revision || 0) + 1;
@@ -108,10 +112,12 @@ export function createPublisher({ sink, cfg, save, audit, checks, who = () => nu
     const p = cfg().publish || {};
     const live = p.live && { revision: p.live.revision, label: p.live.label, at: p.live.at, by: p.live.by || null };
     const lastGood = p.lastGood && { revision: p.lastGood.revision, label: p.lastGood.label, at: p.lastGood.at };
+    // refused: why the portal would refuse the setup as it stands, so the page says so before anyone publishes.
     // pending: the setup has changed since the live revision, whose label carries a hash of its settings.
-    let pending = null;
-    if (p.live) { try { pending = revisionOf(p.live.revision, settingsOf(portalSettingsOf(cfg()))) !== p.live.label; } catch { pending = true; } }
-    return { live, lastGood, pending, run: run && { ...run },
+    let settings = null, refused = null;
+    try { settings = settingsOf(portalSettingsOf(cfg())); } catch (err) { refused = { error: err.message, code: err.code || null }; }
+    const pending = p.live ? !settings || revisionOf(p.live.revision, settings) !== p.live.label : null;
+    return { live, lastGood, pending, refused, run: run && { ...run },
       canRollback: !!(lastGood && live && lastGood.label !== live.label && (!run || run.step === 'done')) };
   };
 

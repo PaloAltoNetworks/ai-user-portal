@@ -292,17 +292,17 @@ const ClusterDeploy = ({ me }) => {
   const run = runSt.data?.run;
   const running = run && run.step !== 'done';
   useEffect(() => { if (!running) return undefined; const t = setTimeout(runSt.reload, 1500); return () => clearTimeout(t); }, [runSt.data]);
-  const review = async () => { setBusy('plan'); setNotice(null); const r = await post('api/cluster/plan', body()); setBusy(null); if (r.ok) setPlan(r); else setNotice(r.error); };
+  const review = async () => { setBusy('plan'); setNotice(null); const r = await post('api/cluster/plan', body()); setBusy(null); if (r.ok) setPlan(r); else setNotice(r); };
   const deploy = async confirmIssuer => {
     setBusy('apply'); setNotice(null);
     const r = await post('api/cluster/apply', { ...body(), ...(confirmIssuer && { confirmIssuer }) });
     setBusy(null);
     if (r.code === 'CONFIRM_ISSUER') return setIssuer(r.confirm);
     setIssuer(null);
-    if (!r.ok) setNotice(r.error); else setPlan(null);
+    if (!r.ok) setNotice(r); else setPlan(null);
     runSt.reload();
   };
-  const rollback = async () => { setBusy('rollback'); const r = await post('api/cluster/rollback', {}); setBusy(null); if (!r.ok) setNotice(r.error); runSt.reload(); };
+  const rollback = async () => { setBusy('rollback'); const r = await post('api/cluster/rollback', {}); setBusy(null); if (!r.ok) setNotice(r); runSt.reload(); };
   return (
     <Loaded state={info} what="your kubeconfig" skeleton={<SkeletonLines rows={4} />}>{k => !k.available ? (
       <Alert tone="info">There is no kubeconfig on this computer. Sign in to your cluster with its CLI, or use the Kubernetes files.</Alert>
@@ -326,7 +326,7 @@ const ClusterDeploy = ({ me }) => {
             </div>
           </Card>
         )}
-        {notice && <Alert tone="danger">{notice}</Alert>}
+        {notice && <Refusal r={notice} />}
         {issuer && (
           <Alert tone="warning" action={<Button size="sm" variant="primary" loading={busy === 'apply'} onClick={() => deploy(issuer.to)}>Deploy with this provider</Button>}>
             <div>This changes who signs people in.</div>
@@ -358,6 +358,12 @@ const ClusterDeploy = ({ me }) => {
   );
 };
 
+/* A refusal from Publish or Deploy: when the setup's Sign-in step fixes it, a button goes there. */
+const SETUP_FIX = { PORTAL_ADDRESS: 'Set the address', SIGN_IN: 'Set up sign-in' };
+const Refusal = ({ r }) => (
+  <Alert tone="danger" action={SETUP_FIX[r.code] && <Button size="sm" href="setup#sso">{SETUP_FIX[r.code]}</Button>}>{r.error}</Alert>
+);
+
 /* ── Publish (hosted): the console writes the portal's settings Secret, waits for the portal, and checks it.
    No value is ever shown here: settings are listed by name, and secrets only as "in the Secret". ── */
 const RUN_STEP = { writing: 'Writing the settings', waiting: 'Waiting for the portal to use them', checking: 'Checking the portal' };
@@ -375,12 +381,13 @@ const PublishPage = ({ me, onLive }) => {
     const r = await post(path, body || {});
     setBusy(null);
     if (r.code === 'CONFIRM_ISSUER') setConfirm(r.confirm);
-    else { setConfirm(null); if (!r.ok) setNotice(r.error); }
+    else { setConfirm(null); if (!r.ok) setNotice(r); }
     st.reload();
   };
   const running = run && run.step !== 'done';
-  // The sidebar links to the portal once a revision is live.
-  useEffect(() => { if (d?.live && me.publicUrl) onLive(me.publicUrl); }, [d?.live?.label]);
+  // The address as saved now (Demo may have set it since the page loaded). The sidebar links to it once a revision is live.
+  const portalUrl = files.data?.publicUrl || me.publicUrl;
+  useEffect(() => { if (d?.live && portalUrl) onLive(portalUrl); }, [d?.live?.label, portalUrl]);
   return (
     <>
       <PageHeader title="Publish" description="Write the user portal's settings to its Secret. The portal picks them up without a restart." />
@@ -402,10 +409,10 @@ const PublishPage = ({ me, onLive }) => {
               <div className="alert-sub">From <Code>{confirm.from}</Code> to <Code>{confirm.to}</Code>.</div>
             </Alert>
           )}
-          {notice && <Alert tone="danger">{notice}</Alert>}
+          {(notice || p.refused) && <Refusal r={notice || p.refused} />}
           <div className="publish-actions">
-            <Button variant="primary" loading={busy === 'publish' || running} disabled={!me.signIn || running} onClick={() => act('publish', 'api/publish')}>Publish</Button>
-            {p.live && me.publicUrl && <Button href={me.publicUrl} target="_blank" rel="noopener noreferrer" iconRight="external">Open the user portal</Button>}
+            <Button variant="primary" loading={busy === 'publish' || running} disabled={!me.signIn || running || !!p.refused} onClick={() => act('publish', 'api/publish')}>Publish</Button>
+            {p.live && portalUrl && <Button href={portalUrl} target="_blank" rel="noopener noreferrer" iconRight="external">Open the user portal</Button>}
             {p.canRollback && run?.step === 'done' && !run.ok && (
               <Button loading={busy === 'rollback'} onClick={() => act('rollback', 'api/publish/rollback')}>Roll back to {p.lastGood.label}</Button>
             )}
@@ -1106,6 +1113,7 @@ const DemoPage = ({ me, doc, go }) => {
   const [who, setWho] = useState(null);
   const [tok, setTok] = useState(null);
   const [events, setEvents] = useState(null);
+  const [address, setAddress] = useState('');
   const d = st.data;
   // While Keycloak starts, ask how far it got.
   useEffect(() => { if (!d?.phase) return undefined; const t = setTimeout(st.reload, 1500); return () => clearTimeout(t); }, [d]);
@@ -1139,12 +1147,14 @@ const DemoPage = ({ me, doc, go }) => {
         // Where the portal that signs in with the demo provider runs: on this computer (the preview), published by this
         // console (live once the latest settings are), or deployed by the admin.
         const live = pub.data?.live && pub.data.pending === false;
+        // Behind a proxy no portal runs next to the console, so with no address saved, sign-in asks for one.
+        const askAddress = !d.signIn && !onThisComputer() && !d.publicUrl;
         const tryIt = !d.signIn ? null
           : onThisComputer() ? (d.local.running
             ? <Button variant="primary" href={d.local.url} target="_blank" rel="noopener noreferrer" iconRight="external">Open the user portal</Button>
             : <Button variant="primary" loading={busy === 'local'} onClick={() => act('local', 'api/deploy/local', { action: 'start' })}>Try it on this machine</Button>)
           : me.managed ? (live
-            ? <Button variant="primary" href={me.publicUrl} target="_blank" rel="noopener noreferrer" iconRight="external">Open the user portal</Button>
+            ? <Button variant="primary" href={d.publicUrl} target="_blank" rel="noopener noreferrer" iconRight="external">Open the user portal</Button>
             : pub.data && <Button variant="primary" href="#deploy">Go to Publish</Button>)
           : <Button variant="primary" href="#deploy">Go to Deploy</Button>;
         const steps = [
@@ -1196,10 +1206,16 @@ const DemoPage = ({ me, doc, go }) => {
                 : 'Deploy the user portal again, and it signs people in with the demo provider.')
               : d.otherSignIn ? `The user portal signs people in with ${d.otherSignIn}. Your settings are kept while you try the demo, and Back puts them back.`
               : 'The user portal has no sign-in yet.',
-            body: up && <div className="demo-row">
-              {!d.signIn && <Button variant="primary" loading={busy === 'signin'} onClick={() => act('signin', 'api/demo/sign-in', { use: true })}>Use for sign-in</Button>}
-              {tryIt}
-              {d.signIn && <Button variant="ghost" loading={busy === 'back'} onClick={() => act('back', 'api/demo/sign-in', { use: false })}>{d.before ? 'Back to your provider' : 'Stop using it for sign-in'}</Button>}
+            body: up && <div className="demo-stack">
+              {askAddress && <Field label="User portal address" help="Where people will open it, with the path if a proxy serves it under one. Sign-in sends them back there.">
+                <Input value={address} onChange={setAddress} inputMode="url" placeholder="https://tools.example.com/portal" />
+              </Field>}
+              <div className="demo-row">
+                {!d.signIn && <Button variant="primary" loading={busy === 'signin'} disabled={askAddress && !address.trim()}
+                  onClick={() => act('signin', 'api/demo/sign-in', { use: true, ...(askAddress && { publicUrl: address.trim() }) })}>Use for sign-in</Button>}
+                {tryIt}
+                {d.signIn && <Button variant="ghost" loading={busy === 'back'} onClick={() => act('back', 'api/demo/sign-in', { use: false })}>{d.before ? 'Back to your provider' : 'Stop using it for sign-in'}</Button>}
+              </div>
             </div> },
           { key: 'jwt', state: d.jwt.on ? 'done' : up && d.keyAdmin ? 'current' : 'todo', title: 'JWT',
             text: !d.keyAdmin ? 'With a key admin, the console copies the demo provider\'s signing keys to AI Gateway, so its tokens work there.'
