@@ -140,7 +140,7 @@ curl -fsSLO "$BASE/ai-user-portal-hosted.yaml" -O "$BASE/ai-user-portal-rbac.yam
   <li>Give <code>ai-user-portal-rbac.yaml</code> to whoever owns RBAC, to apply:
     <div class="code"><pre>kubectl apply -f ai-user-portal-rbac.yaml</pre><button class="copy-icon" type="button" aria-label="Copy"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="5.25" y="5.25" width="8.5" height="8.5" rx="1.75"/><path d="M10.75 5.25V3.5a1.25 1.25 0 0 0-1.25-1.25h-6A1.25 1.25 0 0 0 2.25 3.5v6a1.25 1.25 0 0 0 1.25 1.25h1.75"/></svg></button></div>
   </li>
-  <li>In the ConfigMap <code>aiup-install</code>, set <code>AIUP_PUBLIC_ORIGIN</code> to the address where people open the console.</li>
+  <li>In the ConfigMap <code>aiup-install</code>, set <code>AIUP_PUBLIC_ORIGIN</code> to the address where people open the console. If you already know where people will open the user portal, set <code>AIUP_PORTAL_PUBLIC_URL</code> to that address, such as <code>https://admin.example.com/portal</code>, and setup uses it without asking. The console does not start with an address it would refuse.</li>
   <li>Apply the install file, then create the console's two keys. They go straight into a Secret and are never printed:
     <div class="code"><pre>kubectl apply -f ai-user-portal-hosted.yaml
 kubectl -n ai-user-portal create secret generic aiup-console-env \
@@ -182,7 +182,8 @@ configMapGenerator:
     behavior: merge
     literals:
       - AIUP_PUBLIC_ORIGIN=https://admin.example.com
-      - AIUP_BASE_PATH=</pre><button class="copy-icon" type="button" aria-label="Copy"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="5.25" y="5.25" width="8.5" height="8.5" rx="1.75"/><path d="M10.75 5.25V3.5a1.25 1.25 0 0 0-1.25-1.25h-6A1.25 1.25 0 0 0 2.25 3.5v6a1.25 1.25 0 0 0 1.25 1.25h1.75"/></svg></button></div>
+      - AIUP_BASE_PATH=
+      - AIUP_PORTAL_PUBLIC_URL=</pre><button class="copy-icon" type="button" aria-label="Copy"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="5.25" y="5.25" width="8.5" height="8.5" rx="1.75"/><path d="M10.75 5.25V3.5a1.25 1.25 0 0 0-1.25-1.25h-6A1.25 1.25 0 0 0 2.25 3.5v6a1.25 1.25 0 0 0 1.25 1.25h1.75"/></svg></button></div>
 <p>Apply it with <code>kubectl apply -k ai-user-portal</code>. When you change the address, the console restarts with it. The permissions file is not in the base. Whoever owns RBAC applies it through a kustomization of their own with the same <code>namespace</code>, and the RoleBindings follow it. Neither file changes the namespace itself.</p>
 
 <h3 id="mirror">From your own registry</h3>

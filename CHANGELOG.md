@@ -1,12 +1,20 @@
 # Changelog
 
-## 1.33.0 · 16 December 2026
+## 1.34.0 · 16 December 2026
 
 Configure how Claude Code authenticates with AI Gateway in the admin console, and give developers ready-to-copy settings in the user portal.
 
 - **Claude Code auth patterns in the admin console.** Under Settings, enable Claude Code and choose API key, JWT, or OAuth/SSO authentication, with optional provider slug, default model, token helper command, and OAuth issuer, client ID, and scopes.
 - **Ready-to-copy setup in the user portal.** When enabled, Get started shows a Claude Code section with `~/.claude/settings.json` and a launch command tailored to the configured auth pattern, active workspace, and default model.
 - **Deploy and runtime support.** The admin console writes the `CLAUDE_CODE_*` settings into Docker, Kubernetes, and Linux deploy files and hosted cluster Secrets, and the user portal validates them at startup.
+
+## 1.33.0 · 16 December 2026
+
+A hosted install can say where the user portal is, so nobody types it in the console.
+
+- **`AIUP_PORTAL_PUBLIC_URL` in the ConfigMap `aiup-install`.** Set it beside `AIUP_PUBLIC_ORIGIN`, such as `https://tools.example.com/portal`, and it is the user portal's address. Setup's Sign-in step shows it read-only, marked as set by the install, and Demo's **Use for sign-in** and Publish use it without asking. An address saved before gives way to it when the console starts, and the demo client allows the new address.
+- **A wrong address stops the console.** It must start with `https://`, have no `?` or `#`, and keep to a plain path, as on the Sign-in step. Otherwise the console does not start and says why.
+- **Empty means as before.** The release files ship the key empty, so existing installs keep asking for the address on the Sign-in step.
 
 ## 1.32.1 · 16 December 2026
 
