@@ -134,10 +134,12 @@ const sameToken = (a, b) => typeof a === 'string' && typeof b === 'string' && cr
 // every answer has each value the console holds replaced, and the deploy page lists setting names, not values.
 // portalUrl: the user portal's address as the install declares it (AIUP_PORTAL_PUBLIC_URL), '' when it does not. Then it
 // is the address: setup and Demo show it and never ask for it, and an address saved before gives way to it.
+// updates: update-check.js, in hosted mode: notice() says when a newer release is out, for every page's sidebar. It only
+// informs; nothing in the console upgrades the install.
 // publishOpts: for tests, createPublisher's allowHttp, pollMs, waitMs and agree.
 // cluster: Deploy to Kubernetes from this computer, for tests: { paths (kubeconfig files), exec (an exec plugin
 // stand-in), resolveImage }.
-export function createAdminConsole({ configPath, store = null, portal = null, publishOpts = {}, cluster: clusterOpts = {}, port, token, basePath = '', proxy = null, portalUrl = '', docsBase = DOCS_BASE, startCommand = '~/.ai-user-portal/bin/ai-user-portal admin', reuseLaunchCode = false, demo = {}, syncWait = {}, cacheWait = {}, accountWait = {}, decisionsFetch } = {}) {
+export function createAdminConsole({ configPath, store = null, portal = null, updates = null, publishOpts = {}, cluster: clusterOpts = {}, port, token, basePath = '', proxy = null, portalUrl = '', docsBase = DOCS_BASE, startCommand = '~/.ai-user-portal/bin/ai-user-portal admin', reuseLaunchCode = false, demo = {}, syncWait = {}, cacheWait = {}, accountWait = {}, decisionsFetch } = {}) {
   if (!configPath && !store) throw new Error('configPath is required');
   const base = String(basePath).replace(/\/+$/, '');
   if (base && (!base.startsWith('/') || basePathOf(`http://127.0.0.1${base}`) !== base)) throw new Error('The base path must start with / and have letters, digits and - . _ ~ only, for example /portal/admin.');
@@ -1890,6 +1892,8 @@ export function createAdminConsole({ configPath, store = null, portal = null, pu
       // portalUrl: where the user portal answers, once it has been published or its deploy check passed.
       portalUrl: (cfg.publish?.live && cfg.portal.publicUrl) || (cfg.deploy.lastCheck?.ok && cfg.deploy.lastCheck.url) || null,
       config: { portalName: cfg.gateway.portalName, adminConsoleName: 'Strata Cloud Manager', adminConsoleUrl: 'https://stratacloudmanager.paloaltonetworks.com' },
+      // update: a newer release, { version, manual }, or null. Editors and viewers both see it.
+      update: updates?.notice() ?? null,
     };
   }
 

@@ -121,7 +121,7 @@
 <p>The install is two files, because the people who may create Roles are usually not the people who deploy apps:</p>
 <div class="table"><table>
   <tr><th>File</th><th>Who applies it</th><th>When</th></tr>
-  <tr><td><code>ai-user-portal-rbac.yaml</code><br>Two Roles and two RoleBindings</td><td>Whoever owns RBAC in the cluster, usually the platform team</td><td>Once. On upgrade, compare it with the copy you applied. If it has not changed, there is nothing to do.</td></tr>
+  <tr><td><code>ai-user-portal-rbac.yaml</code><br>Two Roles and two RoleBindings</td><td>Whoever owns RBAC in the cluster, usually the platform team</td><td>Once. On upgrade, the release's <a href="#upgrade">upgrade note</a> says whether it changed. If it has not, there is nothing to do.</td></tr>
   <tr><td><code>ai-user-portal-hosted.yaml</code><br>Everything else</td><td>The app team, by hand or from CI. Workload permissions are enough, such as Kubernetes' <code>edit</code> role or GKE's <code>container.developer</code>.</td><td>On install and on every upgrade</td></tr>
 </table></div>
 <p>Neither file creates or changes a namespace, so you can install into one that other apps share. The files can be applied in either order. Until the permissions are in place, the console stops at startup and names the permission it is missing.</p>
@@ -210,6 +210,41 @@ cosign verify-attestation "${ID[@]}" ghcr.io/paloaltonetworks/ai-user-portal@$DI
   </li>
 </ol>
 <p>The attestations stay in ghcr.io, beside the original, so verify there before you copy, as above. On upgrade, repeat the three steps with the new <code>V</code>.</p>
+
+<h3 id="upgrade">Upgrade</h3>
+<p>Your own pipeline upgrades the install. The console never does: it has no upgrade button, and its Role cannot change a Deployment or an image. When a newer release is out, the console's sidebar says so, such as <em>Version 1.34.0 · 1.35.0 available</em>, and links to what changed. It asks GitHub once a day and sends nothing about your install. Set <code>AIUP_UPDATE_CHECK</code> to <code>off</code> in <code>aiup-install</code> to stop it.</p>
+<p>Each release has <code>ai-user-portal-upgrade.json</code>, attested and in <code>SHA256SUMS</code> like its other files. It tells a pipeline whether it may apply the release without a person:</p>
+<div class="code"><pre>{
+  "version": "v1.35.0",
+  "previous": "v1.34.0",
+  "unattended": true,
+  "install": { "changed": false, "newSettings": [] },
+  "rbac": { "changed": false },
+  "state": { "migration": "none", "minFrom": "v1.30.0" },
+  "manualSteps": []
+}</pre><button class="copy-icon" type="button" aria-label="Copy"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="5.25" y="5.25" width="8.5" height="8.5" rx="1.75"/><path d="M10.75 5.25V3.5a1.25 1.25 0 0 0-1.25-1.25h-6A1.25 1.25 0 0 0 2.25 3.5v6a1.25 1.25 0 0 0 1.25 1.25h1.75"/></svg></button></div>
+<div class="table"><table>
+  <tr><th>Field</th><th>Meaning</th></tr>
+  <tr><td><code>previous</code></td><td>The release this note compares against: the last one published.</td></tr>
+  <tr><td><code>unattended</code></td><td><code>true</code> only when every rule below holds. Apply a release without a person only then.</td></tr>
+  <tr><td><code>install</code></td><td><code>changed</code>: the install file differs from <code>previous</code> in more than its image. <code>newSettings</code>: each new setting, with <code>key</code>, <code>where</code> (<code>aiup-install</code> or <code>aiup-console-env</code>), <code>required</code>, <code>default</code> and <code>doc</code>.</td></tr>
+  <tr><td><code>rbac</code></td><td><code>changed</code>: the permissions file differs from <code>previous</code>.</td></tr>
+  <tr><td><code>state</code></td><td><code>migration</code>: what the release does to the console's setup and the portal's settings. <code>none</code>, <code>forward</code> (the older release still reads them) or <code>one-way</code> (it cannot). <code>minFrom</code>: the oldest release that can upgrade straight to this one.</td></tr>
+  <tr><td><code>manualSteps</code></td><td>Steps for a person, in order. Empty when there are none.</td></tr>
+</table></div>
+<p>A release says <code>"unattended": true</code> only when all of these hold for an upgrade from <code>previous</code>. The release checks its note against the files, and publishes nothing when they disagree.</p>
+<ul>
+  <li>The permissions file is unchanged.</li>
+  <li>Each new setting is optional and ships empty, and empty keeps the old behaviour.</li>
+  <li>No object is renamed or removed, and no selector, Service port or Secret name changes.</li>
+  <li>The setup can be rolled back: <code>state.migration</code> is <code>none</code> or <code>forward</code>.</li>
+</ul>
+<p>The console and the portal roll out on their own, so for a while one may be older than the other. A newer portal reads what an older console published. An older portal given settings it does not know keeps serving its last good revision, reports <code>config_rejected</code> on <code>/healthz</code>, and does not restart. The console never publishes on its own, at startup or after: publishing stays an editor's click.</p>
+<p>A newer console moves the setup to its own format when it starts, and keeps the value it replaced in the Secret's <code>state.prev</code> entry. A console that finds a setup newer than it can read stops at startup, says why, and changes nothing.</p>
+<p>To roll back, apply the <code>previous</code> release's install file again. When <code>state.migration</code> is <code>none</code> or <code>forward</code>, that is all: every release is upgraded from <code>previous</code> and rolled back in a test cluster before it is published. After a <code>one-way</code> release, also put back the setup from before it:</p>
+<div class="code"><pre>PREV=$(kubectl -n ai-user-portal get secret aiup-console-state -o jsonpath='{.data.state\.prev}')
+kubectl -n ai-user-portal patch secret aiup-console-state --type merge -p "{\"data\":{\"state\":\"$PREV\"}}"</pre><button class="copy-icon" type="button" aria-label="Copy"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="5.25" y="5.25" width="8.5" height="8.5" rx="1.75"/><path d="M10.75 5.25V3.5a1.25 1.25 0 0 0-1.25-1.25h-6A1.25 1.25 0 0 0 2.25 3.5v6a1.25 1.25 0 0 0 1.25 1.25h1.75"/></svg></button></div>
+<p>Releases are signed as <code>release.yml@refs/tags/vX.Y.Z</code>, triggered by <code>push</code>. If that ever changes, the release before says so, in its changelog and its manual steps.</p>
 
 <h2 id="files">Files</h2>
 <p class="note">The generated files hold the service account, SSO and session secrets. Keep them out of version control and delete local copies when you are done.</p>

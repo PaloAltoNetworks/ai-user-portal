@@ -1,12 +1,21 @@
 # Changelog
 
-## 1.34.0 · 16 December 2026
+## 1.35.0 · 16 December 2026
 
 Configure how Claude Code authenticates with AI Gateway in the admin console, and give developers ready-to-copy settings in the user portal.
 
 - **Claude Code auth patterns in the admin console.** Under Settings, enable Claude Code and choose API key, JWT, or OAuth/SSO authentication, with optional provider slug, default model, token helper command, and OAuth issuer, client ID, and scopes.
 - **Ready-to-copy setup in the user portal.** When enabled, Get started shows a Claude Code section with `~/.claude/settings.json` and a launch command tailored to the configured auth pattern, active workspace, and default model.
 - **Deploy and runtime support.** The admin console writes the `CLAUDE_CODE_*` settings into Docker, Kubernetes, and Linux deploy files and hosted cluster Secrets, and the user portal validates them at startup.
+
+## 1.34.0 · 16 December 2026
+
+A hosted install can be upgraded by your pipeline without a person, and stops safely when it can't.
+
+- **The console says when a newer release is out.** The sidebar's version line reads, for example, `Version 1.34.0 · 1.35.0 available`, adds `· manual steps` when that release needs them, and links to its changelog entry. Editors and viewers both see it. It only informs: there is no upgrade button, and the console's Role still cannot change a Deployment or an image. The console asks GitHub once a day and sends nothing about your install. `AIUP_UPDATE_CHECK=off` in `aiup-install` stops it, and when GitHub can't be reached nothing changes on any page.
+- **An upgrade note with every release.** `ai-user-portal-upgrade.json` sits beside the install files, attested and in `SHA256SUMS`. It says whether the release is safe to apply unattended, what changed in the install and permissions files, any new settings, what happens to the console's setup, and any manual steps. The release checks it against the real files and publishes nothing when they disagree.
+- **Rules for an unattended upgrade.** Scale > In your cluster > [Upgrade](https://paloaltonetworks.github.io/ai-user-portal/deploy.html#upgrade) sets them out: unchanged permissions, optional new settings that ship empty, no renamed objects, and a setup that can roll back. Every release is now upgraded from the last one and rolled back in a test cluster before it is published.
+- **Safe rollbacks of the console's setup.** The console stamps its setup with a format. A newer one that moves the setup forward keeps the old value in the Secret's `state.prev` entry, and a console that finds a setup it can't read stops at startup with a clear message and changes nothing.
 
 ## 1.33.0 · 16 December 2026
 

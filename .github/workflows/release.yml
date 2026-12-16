@@ -3,13 +3,16 @@ name: Release
 # Releases are built from tags, in two stages, so the signing identity is release.yml@refs/tags/vX.Y.Z:
 #
 # 1. Propose (a push to main, or a run started on main): when package.json has a version not yet tagged, run the
-#    tests, the container scan (.github/scripts/scan-image.mjs, the same as CI's) and the builds, then wait for a
+#    tests, the container scan (.github/scripts/scan-image.mjs, the same as CI's), the upgrade-then-rollback test
+#    from the last published release (.github/scripts/upgrade-rollback.sh) and the builds, then wait for a
 #    person to approve the deployment to the `release` environment (required reviewers, main only). Approved, it
 #    pushes tag vX.Y.Z on this commit with the environment's deploy key, RELEASE_TAG_KEY: the `release tags`
 #    ruleset lets only a deploy key create v* tags, and nobody move or delete them.
 # 2. Build (the push of that tag): check the tag is the package.json version on a commit of main, run the tests and
 #    the scan again, then publish:
 #    - binaries for macOS and Linux (arm64 and x64) with SHA256SUMS, as a GitHub release that docs/install.sh downloads;
+#    - the hosted install and permissions files, and the upgrade note (ai-user-portal-upgrade.json) that says whether
+#      an operator's pipeline may apply this release unattended (.github/scripts/upgrade-note.mjs);
 #    - the container image ghcr.io/paloaltonetworks/ai-user-portal, tagged latest and with the version (v1.2.3),
 #      the tag the admin console's generated deploy files use;
 #    - build provenance and CycloneDX SBOMs, attested and published next to each file as Sigstore bundles,
@@ -34,6 +37,8 @@ on:
       - '.github/workflows/release.yml'
       - '.github/scripts/scan-image.mjs'
       - '.github/scripts/verify-release.sh'
+      - '.github/scripts/upgrade-note.mjs'
+      - '.github/scripts/upgrade-rollback.sh'
       - '.github/scripts/sbom.mjs'
       - '.github/vulnerability-exceptions.json'
     # Path filters don't apply to tags.
@@ -85,6 +90,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           node .github/scripts/changelog.mjs check
+          bun .github/scripts/upgrade-note.mjs check
           version="v$(bun -e 'console.log((await Bun.file("package.json").json()).version)')"
           echo "version=$version" >> "$GITHUB_OUTPUT"
           case "$GITHUB_EVENT_NAME:$GITHUB_REF" in
@@ -127,11 +133,31 @@ jobs:
       - name: Scan the image
         run: node .github/scripts/scan-image.mjs ai-user-portal:release
 
+  # The last published release, installed in a kind cluster, upgraded to this commit and rolled back again
+  # (.github/scripts/upgrade-rollback.sh): a release that breaks an unattended upgrade, or its rollback, does not go out.
+  # kind and kubectl come with the runner.
+  upgrade:
+    needs: test
+    if: needs.test.outputs.publish == 'true' || needs.test.outputs.stage == 'check'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - name: Upgrade from the last release, then roll back
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/upgrade-rollback.sh
+
   # A person approves each release: the `release` environment has required reviewers and admits only main, and
   # only its jobs get RELEASE_TAG_KEY. Approved, the tag is pushed with that deploy key; a push with a deploy key
   # starts workflows (one with GITHUB_TOKEN would not), so the tag's push starts the build stage.
   tag:
-    needs: [test, scan, binaries]
+    needs: [test, scan, binaries, upgrade]
     if: needs.test.outputs.stage == 'propose' && needs.test.outputs.publish == 'true'
     runs-on: ubuntu-latest
     environment: release
@@ -201,7 +227,7 @@ jobs:
 
   release:
     # The image first: the hosted install file attached to the release pins its digest.
-    needs: [test, scan, binaries, image]
+    needs: [test, scan, binaries, image, upgrade]
     if: needs.test.outputs.stage == 'build' && needs.test.outputs.publish == 'true'
     runs-on: ubuntu-latest
     permissions:
@@ -251,6 +277,15 @@ jobs:
         run: |
           cp deploy/rbac.yaml dist/ai-user-portal-rbac.yaml
           cp deploy/namespace.yaml dist/ai-user-portal-namespace.yaml
+      # The upgrade note (docs/deploy.html#upgrade), checked again against the last published release's files, with
+      # that release filled in as previous. Operators' pipelines read it to decide whether to upgrade unattended.
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - name: Upgrade note
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bun .github/scripts/upgrade-note.mjs build dist/ai-user-portal-upgrade.json
       - name: Checksums
         working-directory: dist
         run: |
@@ -271,6 +306,7 @@ jobs:
             dist/ai-user-portal-rbac.yaml
             dist/ai-user-portal-namespace.yaml
             dist/ai-user-portal-kustomize.tar.gz
+            dist/ai-user-portal-upgrade.json
             dist/ai-user-portal-binaries.cdx.json
             dist/ai-user-portal-image.cdx.json
             dist/SHA256SUMS
@@ -292,6 +328,7 @@ jobs:
             dist/ai-user-portal-rbac.yaml
             dist/ai-user-portal-namespace.yaml
             dist/ai-user-portal-kustomize.tar.gz
+            dist/ai-user-portal-upgrade.json
             dist/ai-user-portal-binaries.cdx.json
             dist/ai-user-portal-image.cdx.json
             dist/SHA256SUMS
@@ -312,6 +349,7 @@ jobs:
             dist/ai-user-portal-rbac.yaml
             dist/ai-user-portal-namespace.yaml
             dist/ai-user-portal-kustomize.tar.gz
+            dist/ai-user-portal-upgrade.json
             dist/ai-user-portal-binaries.cdx.json
             dist/ai-user-portal-image.cdx.json
             dist/SHA256SUMS
@@ -379,6 +417,7 @@ jobs:
           DIGEST: ${{ needs.image.outputs.digest }}
           CERT_REF: ${{ github.ref }}
           CERT_TRIGGER: ${{ github.event_name }}
+          UPGRADE_NOTE: required
         run: .github/scripts/verify-release.sh dist "$IMAGE@$DIGEST"
       - name: Publish the release
         env:
@@ -392,7 +431,7 @@ jobs:
             dist/ai-user-portal-linux-x64 dist/ai-user-portal-linux-arm64 \
             dist/ai-user-portal-darwin-arm64 dist/ai-user-portal-darwin-x64 \
             dist/ai-user-portal-hosted.yaml dist/ai-user-portal-rbac.yaml \
-            dist/ai-user-portal-namespace.yaml dist/ai-user-portal-kustomize.tar.gz dist/SHA256SUMS \
+            dist/ai-user-portal-namespace.yaml dist/ai-user-portal-kustomize.tar.gz dist/ai-user-portal-upgrade.json dist/SHA256SUMS \
             dist/ai-user-portal-binaries.cdx.json dist/ai-user-portal-image.cdx.json dist/*.sigstore.json
 
   # The published release, downloaded without a token the way anyone would, verifies with the documented commands.
@@ -416,7 +455,7 @@ jobs:
         run: |
           mkdir rel && cd rel
           base="https://github.com/$GITHUB_REPOSITORY/releases/download/$VERSION"
-          for f in linux-x64 linux-arm64 darwin-arm64 darwin-x64 hosted.yaml rbac.yaml namespace.yaml kustomize.tar.gz binaries.cdx.json image.cdx.json; do
+          for f in linux-x64 linux-arm64 darwin-arm64 darwin-x64 hosted.yaml rbac.yaml namespace.yaml kustomize.tar.gz upgrade.json binaries.cdx.json image.cdx.json; do
             curl -fsSLO "$base/ai-user-portal-$f" && curl -fsSLO "$base/ai-user-portal-$f.sigstore.json"
           done
           curl -fsSLO "$base/ai-user-portal-binaries.sbom.sigstore.json" && curl -fsSLO "$base/ai-user-portal-image.sbom.sigstore.json"
@@ -425,6 +464,7 @@ jobs:
         env:
           CERT_REF: ${{ github.ref }}
           CERT_TRIGGER: ${{ github.event_name }}
+          UPGRADE_NOTE: required
         run: .github/scripts/verify-release.sh rel "$IMAGE@$DIGEST"
 
   image:

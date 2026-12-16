@@ -34,7 +34,7 @@ test('the documented identity is the release tag, as the release verifies it', (
 test('only the approved release job can tag, with a deploy key, over a pinned host key', () => {
   const wf = read('.github/workflows/release.yml');
   const job = wf.slice(wf.indexOf('\n  tag:\n'), wf.indexOf('\n  binaries:'));
-  assert.match(job, /needs: \[test, scan, binaries\]/);
+  assert.match(job, /needs: \[test, scan, binaries, upgrade\]/);
   assert.match(job, /if: needs\.test\.outputs\.stage == 'propose'/);
   assert.match(job, /environment: release/);
   assert.match(job, /secrets\.RELEASE_TAG_KEY/);

@@ -50,11 +50,18 @@
 <main class="wrap changelog">
 <h1>Changelog</h1>
 <p class="lead">What changed in each release, newest first. To update, run the install command again.</p>
-<article class="rel" id="v1-34-0">
-<div class="when"><a href="#v1-34-0">1.34.0</a><span>16 December 2026</span></div>
+<article class="rel" id="v1-35-0">
+<div class="when"><a href="#v1-35-0">1.35.0</a><span>16 December 2026</span></div>
 <div class="notes">
 <p>Configure how Claude Code authenticates with AI Gateway in the admin console, and give developers ready-to-copy settings in the user portal.</p>
 <ul><li><strong>Claude Code auth patterns in the admin console.</strong> Under Settings, enable Claude Code and choose API key, JWT, or OAuth/SSO authentication, with optional provider slug, default model, token helper command, and OAuth issuer, client ID, and scopes.</li><li><strong>Ready-to-copy setup in the user portal.</strong> When enabled, Get started shows a Claude Code section with <code>~/.claude/settings.json</code> and a launch command tailored to the configured auth pattern, active workspace, and default model.</li><li><strong>Deploy and runtime support.</strong> The admin console writes the <code>CLAUDE_CODE_*</code> settings into Docker, Kubernetes, and Linux deploy files and hosted cluster Secrets, and the user portal validates them at startup.</li></ul>
+</div>
+</article>
+<article class="rel" id="v1-34-0">
+<div class="when"><a href="#v1-34-0">1.34.0</a><span>16 December 2026</span></div>
+<div class="notes">
+<p>A hosted install can be upgraded by your pipeline without a person, and stops safely when it can't.</p>
+<ul><li><strong>The console says when a newer release is out.</strong> The sidebar's version line reads, for example, <code>Version 1.34.0 · 1.35.0 available</code>, adds <code>· manual steps</code> when that release needs them, and links to its changelog entry. Editors and viewers both see it. It only informs: there is no upgrade button, and the console's Role still cannot change a Deployment or an image. The console asks GitHub once a day and sends nothing about your install. <code>AIUP_UPDATE_CHECK=off</code> in <code>aiup-install</code> stops it, and when GitHub can't be reached nothing changes on any page.</li><li><strong>An upgrade note with every release.</strong> <code>ai-user-portal-upgrade.json</code> sits beside the install files, attested and in <code>SHA256SUMS</code>. It says whether the release is safe to apply unattended, what changed in the install and permissions files, any new settings, what happens to the console's setup, and any manual steps. The release checks it against the real files and publishes nothing when they disagree.</li><li><strong>Rules for an unattended upgrade.</strong> Scale &gt; In your cluster &gt; <a href="https://paloaltonetworks.github.io/ai-user-portal/deploy.html#upgrade">Upgrade</a> sets them out: unchanged permissions, optional new settings that ship empty, no renamed objects, and a setup that can roll back. Every release is now upgraded from the last one and rolled back in a test cluster before it is published.</li><li><strong>Safe rollbacks of the console's setup.</strong> The console stamps its setup with a format. A newer one that moves the setup forward keeps the old value in the Secret's <code>state.prev</code> entry, and a console that finds a setup it can't read stops at startup with a clear message and changes nothing.</li></ul>
 </div>
 </article>
 <article class="rel" id="v1-33-0">

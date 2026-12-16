@@ -26,6 +26,10 @@ for f in linux-x64 linux-arm64 darwin-arm64 darwin-x64 hosted.yaml rbac.yaml nam
 done
 curl -fsSLO "$base/ai-user-portal-binaries.sbom.sigstore.json" && curl -fsSLO "$base/ai-user-portal-image.sbom.sigstore.json"
 curl -fsSLO "$base/SHA256SUMS" && curl -fsSLO "$base/SHA256SUMS.sigstore.json"
+# The upgrade note, from v1.34.0 on.
+if grep -q ' ai-user-portal-upgrade.json$' SHA256SUMS; then
+  curl -fsSLO "$base/ai-user-portal-upgrade.json" && curl -fsSLO "$base/ai-user-portal-upgrade.json.sigstore.json"
+fi
 
 # The image the release's install file pins. verify-release.sh checks that pin, and the image's attestations.
 digest=$(grep -oE "image: $image(:[^@ ]+)?@sha256:[0-9a-f]{64}" ai-user-portal-hosted.yaml | head -1 | sed 's/.*@//' || true)

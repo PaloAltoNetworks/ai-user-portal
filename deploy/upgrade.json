@@ -1,0 +1,11 @@
+{
+  "version": "v1.35.0",
+  "unattended": true,
+  "install": {
+    "changed": false,
+    "newSettings": []
+  },
+  "rbac": { "changed": false },
+  "state": { "migration": "none", "minFrom": "v1.30.0" },
+  "manualSteps": []
+}

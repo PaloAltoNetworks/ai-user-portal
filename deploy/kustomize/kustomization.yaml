@@ -25,3 +25,4 @@ configMapGenerator:
       - AIUP_PUBLIC_ORIGIN=https://admin.example.com
       - AIUP_BASE_PATH=
       - AIUP_PORTAL_PUBLIC_URL=
+      - AIUP_UPDATE_CHECK=

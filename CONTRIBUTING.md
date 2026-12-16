@@ -38,6 +38,7 @@ bun test             # every test, including the full admin journey
 - **User-facing text.** Short, plain sentences in the second person. Say what to do and what happens. No filler words, no exclamation marks.
 - **Docs.** If you change what an admin sees or does, update the matching page in `docs/` in the same pull request. `node .github/scripts/check-pages.mjs` checks the site.
 - **Version and changelog.** A change to the app (`src/`, `deploy/`, `Dockerfile`) raises the version in `package.json` and adds its section at the top of [CHANGELOG.md](CHANGELOG.md): `## 1.2.0 · 9 December 2026`, a one-line summary, then bullets that start with a bold phrase and say what people will notice, not how it was built. Run `node .github/scripts/changelog.mjs build` to update the site's Changelog page. Several pull requests can share one version: add to its section instead of raising it again until it is released.
+- **Upgrade note.** [deploy/upgrade.json](deploy/upgrade.json) is the version's upgrade note, which operators' pipelines read to decide whether to upgrade a hosted install without a person. With each new version, set its `version` and say what changed since the last published release: whether it is `unattended`, whether `ai-user-portal-hosted.yaml` (apart from the image) or `ai-user-portal-rbac.yaml` changed, each new install setting, the console setup's `state.migration` (`none`, `forward` or `one-way`), and any `manualSteps`. A release that is not unattended also gets a `- **Manual steps**` bullet in its CHANGELOG.md section. CI recomputes what the files show against the last release ([upgrade-note.mjs](.github/scripts/upgrade-note.mjs)) and fails on any disagreement, or on a note that calls an unsafe change unattended ([the rules](https://paloaltonetworks.github.io/ai-user-portal/deploy.html#upgrade)).
 
 ## Pull requests
 
@@ -49,12 +50,13 @@ Every pull request runs `bun test` and a build, a secret scan of the git history
 
 ## Releases
 
-Every push to `main` that changes the app runs [release.yml](.github/workflows/release.yml). When `package.json` has a version not yet tagged, it runs the tests, the container scan and the builds, then waits for a maintainer to approve the deployment to the `release` environment. Once approved, it pushes tag `v<version>`, and that tag's run publishes:
+Every push to `main` that changes the app runs [release.yml](.github/workflows/release.yml). When `package.json` has a version not yet tagged, it runs the tests, the container scan, the builds, and an upgrade from the last published release followed by a rollback in a kind cluster ([upgrade-rollback.sh](.github/scripts/upgrade-rollback.sh)), then waits for a maintainer to approve the deployment to the `release` environment. Once approved, it pushes tag `v<version>`, and that tag's run publishes:
 
 - `ai-user-portal-<darwin|linux>-<arm64|x64>` with `SHA256SUMS`, as release `v<version>`, with that version's CHANGELOG.md section as its notes.
 - The image for `linux/amd64` and `linux/arm64`, tagged `v<version>` and `latest`. The admin console's deploy files use the tag of its own version.
 - Build provenance for each file and the image, signed as `release.yml@refs/tags/v<version>`, with each file's Sigstore bundle next to it as `<file>.sigstore.json`.
 - CycloneDX SBOMs for the binaries and the image, attested the same way.
+- The hosted install files, and the upgrade note `ai-user-portal-upgrade.json` with `previous` filled in.
 
 The release verifies its files with the commands on [Install](https://paloaltonetworks.github.io/ai-user-portal/install.html#verify) ([verify-release.sh](.github/scripts/verify-release.sh)) before it publishes them, and checks the published downloads after. `dev/check-release.sh vX.Y.Z` runs the same check from your computer, and runs the binary and the image too.
 

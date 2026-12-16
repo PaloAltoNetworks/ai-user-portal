@@ -22,6 +22,8 @@
 # Where people open the console (through your proxy that signs them in), and the path it is served under, if any.
 # AIUP_PORTAL_PUBLIC_URL, if set, is where people open the user portal, such as https://admin.example.com/portal.
 # Setup then uses it and does not ask. Leave it empty for setup to ask.
+# AIUP_UPDATE_CHECK: off stops the console asking GitHub, once a day, whether a newer release is out. Empty: it asks,
+# and only says so; your pipeline upgrades the install.
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -31,6 +33,7 @@ data:
   AIUP_PUBLIC_ORIGIN: "https://admin.example.com"
   AIUP_BASE_PATH: ""
   AIUP_PORTAL_PUBLIC_URL: ""
+  AIUP_UPDATE_CHECK: ""
 ---
 # Created empty, so the console never needs to create anything (RBAC cannot limit create to a name).
 # The console seals its setup into this one with AIUP_STATE_KEY.
