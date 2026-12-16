@@ -53,7 +53,7 @@ jobs:
           echo "base=$(git rev-parse "$BASE")" >> "$GITHUB_OUTPUT"
           files=$(git diff --name-only "$BASE...HEAD")
           echo "$files"
-          other=$(echo "$files" | grep -vxE 'Dockerfile|\.github/workflows/[A-Za-z0-9._-]+\.ya?ml|package\.json|CHANGELOG\.md|docs/changelog\.(html|json)' || true)
+          other=$(echo "$files" | grep -vxE 'Dockerfile|\.github/workflows/[A-Za-z0-9._-]+\.ya?ml|package\.json|CHANGELOG\.md|docs/changelog\.(html|json)|deploy/upgrade\.json' || true)
           if [ -n "$other" ]; then echo "::error::Not a file Dependabot manages: $other"; exit 1; fi
           if echo "$files" | grep -qx Dockerfile; then echo image=true >> "$GITHUB_OUTPUT"; else echo image=false >> "$GITHUB_OUTPUT"; fi
       - name: Raise the version for the new image

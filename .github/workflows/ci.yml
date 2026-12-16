@@ -53,6 +53,12 @@ jobs:
       # CHANGELOG.md has a section for the version in package.json, and the site's page matches it.
       - name: Changelog
         run: node .github/scripts/changelog.mjs check
+      # deploy/upgrade.json is this version's upgrade note, and it agrees with how the install and permissions files
+      # differ from the last published release's (docs/deploy.html#upgrade).
+      - name: Upgrade note
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bun .github/scripts/upgrade-note.mjs check
       # A pull request that changes the app raises the version, so merging it publishes a release. A run started
       # by hand on a branch checks it too: dependencies.yml starts one on Dependabot's branch after its version commit.
       - name: Version raised for app changes
