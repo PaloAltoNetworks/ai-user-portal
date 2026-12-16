@@ -82,6 +82,10 @@ test('with a demo provider at an address, Sign-in starts it and then signs peopl
   // A new address: the demo client allows it too.
   ok(await c.post('/api/setup/sso/demo', { publicUrl: 'https://tools.example.com/other' }));
   assert.ok(kc.state.realms[DEMO_REALM].clients[0].redirectUris.includes('https://tools.example.com/other/auth/callback'));
+  // So does a new address saved with the sign-in form, which keeps the demo provider's settings.
+  ok(await c.post('/api/setup/sso', { publicUrl: 'https://tools.example.com/third', issuer: `${kc.url}/realms/${DEMO_REALM}`, clientId: DEMO_CLIENT, clientSecret: '' }));
+  assert.ok(kc.state.realms[DEMO_REALM].clients[0].redirectUris.includes('https://tools.example.com/third/auth/callback'));
+  assert.equal((await c.get('/api/setup')).body.values.sso.demo, true);
 });
 
 test('without a demo provider at an address, Sign-in offers none and the route refuses', async () => {

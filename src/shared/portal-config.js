@@ -50,8 +50,9 @@ export const SECRET_KEYS = Object.freeze(CONFIG_KEYS.filter(k => KEYS[k].secret)
 export const DEPLOYMENT_ENV = Object.freeze(['PORT', 'REVEAL_STORE', 'STATE_DIR', 'STATE_DIRECTORY', 'REVEAL_NAMESPACE', 'REVEAL_CONFIGMAP',
   'KUBERNETES_SERVICE_HOST', 'KUBERNETES_SERVICE_PORT']);
 
+// key: the setting the error is about, when it is about one.
 export class ConfigFileError extends Error {}
-const no = msg => { throw new ConfigFileError(msg); };
+const no = (msg, key) => { throw Object.assign(new ConfigFileError(msg), key && { key }); };
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']);
 
 // The settings object, sorted, so the same settings always hash the same.
@@ -75,17 +76,17 @@ export function parseConfigFile(raw, { allowHttp = false } = {}) {
   if (unknown.length) no(`Unknown settings: ${unknown.slice(0, 5).map(k => k.slice(0, 40)).join(', ')}${unknown.length > 5 ? ' and more' : ''}.`);
   for (const [k, v] of Object.entries(settings)) {
     const rule = KEYS[k];
-    if (typeof v !== 'string') no(`${k} must be text.`);
-    if (v.length > (rule.big ? CONFIG_FILE_MAX : 4096)) no(`${k} is too long.`);
-    if (/[\x00-\x1f\x7f]/.test(v)) no(`${k} cannot contain a line break or other control character.`);
-    if (rule.secret && v.length < rule.secret) no(`${k} must be at least ${rule.secret} characters.`);
+    if (typeof v !== 'string') no(`${k} must be text.`, k);
+    if (v.length > (rule.big ? CONFIG_FILE_MAX : 4096)) no(`${k} is too long.`, k);
+    if (/[\x00-\x1f\x7f]/.test(v)) no(`${k} cannot contain a line break or other control character.`, k);
+    if (rule.secret && v.length < rule.secret) no(`${k} must be at least ${rule.secret} characters.`, k);
     if (rule.url && v) {
-      let u; try { u = new URL(v); } catch { no(`${k} is not a URL.`); }
-      if (u.username || u.password) no(`${k} cannot contain a user name or password.`);
-      if (!(u.protocol === 'https:' || (allowHttp && u.protocol === 'http:' && LOOPBACK.has(u.hostname)))) no(`${k} must start with https://.`);
+      let u; try { u = new URL(v); } catch { no(`${k} is not a URL.`, k); }
+      if (u.username || u.password) no(`${k} cannot contain a user name or password.`, k);
+      if (!(u.protocol === 'https:' || (allowHttp && u.protocol === 'http:' && LOOPBACK.has(u.hostname)))) no(`${k} must start with https://.`, k);
     }
   }
-  for (const k of CONFIG_KEYS) if (KEYS[k].required && !settings[k]) no(`${k} is required.`);
+  for (const k of CONFIG_KEYS) if (KEYS[k].required && !settings[k]) no(`${k} is required.`, k);
   if (settings.KEY_DELIVERY_KEY) { try { checkDeliveryKey(settings.KEY_DELIVERY_KEY); } catch { no('KEY_DELIVERY_KEY must be 32 bytes in base64url.'); } }
   const clean = Object.fromEntries(Object.entries(settings).filter(([, v]) => v !== ''));
   return { revision, settings: clean, label: revisionOf(revision, clean) };

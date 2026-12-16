@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.32.1 · 16 December 2026
+
+A hosted console no longer saves an address the portal refuses.
+
+- **Use for sign-in asks for the address.** In a hosted console with no user portal address saved, Demo asks for it before **Use for sign-in**. Before, it saved `http://localhost:3000`, which Publish refused. An address on `localhost` saved earlier counts as none, so Demo asks for the real one.
+- **Publish says where to fix it.** When the portal would refuse the setup, Publish says so before you click, names the setting, and links to setup's Sign-in step to fix the address or sign-in. Deploy to Kubernetes links there too.
+- **The demo client allows only the portal.** Behind a proxy, the demo realm sends people back to the user portal's address alone, not to `localhost` preview addresses. Changing the address on setup's Sign-in step while the demo provider signs people in updates its client too.
+
 ## 1.32.0 · 16 December 2026
 
 A hosted console no longer offers what it cannot do, and the user portal is a click away once it is live.
