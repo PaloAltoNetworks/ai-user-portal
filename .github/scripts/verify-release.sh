@@ -39,7 +39,13 @@ for f in ai-user-portal-* SHA256SUMS; do
   cosign verify-blob-attestation "${flags[@]}" --bundle "$f.sigstore.json" "$f"
   n=$((n + 1))
 done
-[ "$n" -ge 11 ] || { echo "::error::Only $n files to verify; a release has 11"; exit 1; }
+# Releases before v1.34.0 have no upgrade note; release.yml sets UPGRADE_NOTE=required for the ones it makes.
+want=11
+if [ "${UPGRADE_NOTE:-}" = required ] || [ -f ai-user-portal-upgrade.json ]; then
+  want=12
+  [ -f ai-user-portal-upgrade.json ] || { echo "::error::The release has no ai-user-portal-upgrade.json"; exit 1; }
+fi
+[ "$n" -ge "$want" ] || { echo "::error::Only $n files to verify; this release has $want"; exit 1; }
 
 echo "== SHA256SUMS"
 sha256sum -c SHA256SUMS

@@ -44,6 +44,9 @@ const KEYS = {
 };
 export const CONFIG_KEYS = Object.freeze(Object.keys(KEYS));
 export const SECRET_KEYS = Object.freeze(CONFIG_KEYS.filter(k => KEYS[k].secret));
+// A new required key would make a newer portal refuse the settings an older console published, which a rolling upgrade
+// meets: the console and the portal roll out on their own. Add keys as optional, and empty as the old behaviour.
+export const REQUIRED_KEYS = Object.freeze(CONFIG_KEYS.filter(k => KEYS[k].required));
 
 // What the portal still takes from its own environment in file mode: where it listens and where Show key keeps its
 // record. These belong to the deployment (the install), not to the settings the console publishes.

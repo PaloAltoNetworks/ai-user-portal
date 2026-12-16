@@ -1199,7 +1199,9 @@ function App() {
     <AppShell brand={<Brand name={PRODUCT} label="Admin console" href="#deploy" />} nav={nav} active={page} navLabel="Console"
       foot={<>{portalUrl && <a className="side-link" href={portalUrl} target="_blank" rel="noopener noreferrer"><Icon name="person" /><span>User portal</span><Icon name="external" className="side-link-out" /></a>}
         <a className="side-link" href={doc('')} target="_blank" rel="noopener noreferrer"><Icon name="book" /><span>Docs</span><Icon name="external" className="side-link-out" /></a>
-        <a className="side-version" href={doc('changelog.html')} target="_blank" rel="noopener noreferrer" title="What changed in each release">Version {APP_VERSION}</a></>}>
+        {me.update
+          ? <a className="side-version" href={doc(`changelog.html#v${me.update.version.replace(/\./g, '-')}`)} target="_blank" rel="noopener noreferrer" title={`What changed in ${me.update.version}. Your install's own pipeline upgrades it; the console never does.`}>Version {APP_VERSION} · <span className="side-version-new">{me.update.version} available</span>{me.update.manual && ' · manual steps'}</a>
+          : <a className="side-version" href={doc('changelog.html')} target="_blank" rel="noopener noreferrer" title="What changed in each release">Version {APP_VERSION}</a>}</>}>
       <main id="main" className="page wrap column console">
         <ViewOnlyNotice />
         {page === 'settings' ? <SettingsPage key="settings" me={me} setupInfo={setupInfo} />

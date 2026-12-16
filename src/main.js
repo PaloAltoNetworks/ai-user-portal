@@ -15,6 +15,7 @@ import { defaultConfigPath, moveOldConfig, installPortalAddress } from './consol
 import { createConfigRuntime } from './portal/portal-runtime.js';
 import { CONFIG_KEYS } from './shared/portal-config.js';
 import { openKubeState, STATE_SECRET } from './console/console-state.js';
+import { createUpdateCheck, updateCheckSetting } from './console/update-check.js';
 import { inClusterKube, portalSink, PORTAL_SECRET } from './cluster/kube.js';
 import { clusterClient, isName, loadKubeconfig } from './cluster/kubeconfig.js';
 import { preflight, report } from './cluster/preflight.js';
@@ -46,6 +47,9 @@ Usage:
                         (AIUP_PORTAL_SERVICE_URL), its address inside the cluster.
                         AIUP_PORTAL_PUBLIC_URL, when set, is where people open the user portal,
                         such as https://tools.example.com/portal: setup uses it and does not ask.
+                        Once a day the console asks GitHub for the latest release and says when a
+                        newer one is out. It never upgrades itself. AIUP_UPDATE_CHECK=off stops
+                        the check.
 
   ai-user-portal up --creds FILE --gateway URL [--yes] [options]
       Set up without a browser: the admin console's steps, from this terminal.
@@ -168,8 +172,10 @@ async function admin(args) {
   try { portalUrl = installPortalAddress(process.env.AIUP_PORTAL_PUBLIC_URL, { proxy: !!proxy }); } catch (err) { die(err.message, 2); }
   // Hosted: the setup lives in a sealed Secret. It holds the console's strongest credentials, so the console runs only
   // behind a proxy that signs people in, and a missing Secret, key or permission stops it here, never falling back to a file.
-  let store = null, portal = null;
+  let store = null, portal = null, updates = null;
   if (o.hosted) {
+    // Says when a newer release is out, and nothing more: the operator's pipeline upgrades the install.
+    try { updates = createUpdateCheck({ enabled: updateCheckSetting(process.env.AIUP_UPDATE_CHECK) }); } catch (err) { die(err.message, 2); }
     if (!proxy) die('Hosted mode needs proxy mode: --public-origin and AIUP_PROXY_SECRET. The console holds powerful credentials and must not answer anyone the proxy has not signed in.', 2);
     const key = process.env.AIUP_STATE_KEY;
     delete process.env.AIUP_STATE_KEY;
@@ -186,7 +192,7 @@ async function admin(args) {
   }
   let server, port;
   for (const p of o.port ? [o.port] : Array.from({ length: 100 }, (_, i) => 4100 + i)) {
-    try { server = createAdminConsole({ configPath, store, portal, port: p, token, basePath: o.basePath, proxy, portalUrl, docsBase: DOCS_BASE, startCommand }); } catch (err) { die(err.message); }
+    try { server = createAdminConsole({ configPath, store, portal, updates, port: p, token, basePath: o.basePath, proxy, portalUrl, docsBase: DOCS_BASE, startCommand }); } catch (err) { die(err.message); }
     // Hosted, the proxy runs in another pod, so the console listens on every address; the proxy secret is the gate.
     const err = await listen(server, p, o.hosted ? undefined : '127.0.0.1');
     if (!err) { port = p; break; }
@@ -199,7 +205,8 @@ async function admin(args) {
   server.demoHeal();
   if (proxy) {
     console.log(`AI User Portal ${pkg.version}: admin console on ${o.hosted ? '' : '127.0.0.1'}:${port}${(o.basePath || '').replace(/\/+$/, '')}/ behind the proxy at ${proxy.origin}`);
-    onStop(() => { server.stopLocal(); server.close(); });
+    updates?.start();
+    onStop(() => { updates?.stop(); server.stopLocal(); server.close(); });
     return;
   }
   const link = code => `http://127.0.0.1:${port}${(o.basePath || '').replace(/\/+$/, '')}/?k=${code}`;

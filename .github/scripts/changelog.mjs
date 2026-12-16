@@ -12,7 +12,8 @@
 //                                                    version did not go up
 //   node .github/scripts/changelog.mjs deps BASE      raise the patch version past BASE's and add a section for
 //                                                    the base images in $DEPS (Dependabot's updated-dependencies-json),
-//                                                    unless the version is already raised
+//                                                    and write deploy/upgrade.json for it, unless the version is
+//                                                    already raised
 //
 // A section is "## <version> · <day month year>", an optional one-line summary, then bullets.
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
@@ -254,6 +255,12 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     const pkgFile = join(root, 'package.json'), pkg = readFileSync(pkgFile, 'utf8');
     writeFileSync(pkgFile, pkg.replace(/"version": "[^"]+"/, `"version": "${r.version}"`));
     writeFileSync(join(root, 'CHANGELOG.md'), r.md);
+    // The upgrade note: only the image changes since the last release. If the version before was never released,
+    // what it changed still stands against that release, so its note carries over under the new version.
+    const { NOTE_FILE, imageOnlyNote, previousRelease } = await import('./upgrade-note.mjs');
+    const noteFile = join(root, NOTE_FILE), note = JSON.parse(readFileSync(noteFile, 'utf8'));
+    const released = (await previousRelease(`v${r.version}`)) === `v${before}`;
+    writeFileSync(noteFile, released ? imageOnlyNote(`v${r.version}`, note.state.minFrom) : JSON.stringify({ ...note, version: `v${r.version}` }, null, 2) + '\n');
     const rs = releases(r.md);
     writeFileSync(OUT, page(rs));
     writeFileSync(JSON_OUT, feedJson(rs, r.version));

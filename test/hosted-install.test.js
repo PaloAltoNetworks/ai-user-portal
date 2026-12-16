@@ -128,7 +128,7 @@ configMapGenerator:
     assert.ok(objs.every(o => o.metadata.namespace === 'team-ai'), 'every object moves');
     const cms = objs.filter(o => o.kind === 'ConfigMap' && o.metadata.name.startsWith('aiup-install'));
     assert.equal(cms.length, 1);
-    assert.deepEqual(cms[0].data, { AIUP_PUBLIC_ORIGIN: 'https://tools.example.com', AIUP_BASE_PATH: '/portal/admin', AIUP_PORTAL_PUBLIC_URL: '' }, 'the portal address stays empty unless the overlay sets it');
+    assert.deepEqual(cms[0].data, { AIUP_PUBLIC_ORIGIN: 'https://tools.example.com', AIUP_BASE_PATH: '/portal/admin', AIUP_PORTAL_PUBLIC_URL: '', AIUP_UPDATE_CHECK: '' }, 'the portal address stays empty unless the overlay sets it');
     const con = objs.find(o => o.kind === 'Deployment' && o.metadata.name === 'aiup-console').spec.template.spec.containers[0];
     assert.ok(con.envFrom.some(e => e.configMapRef?.name === cms[0].metadata.name), 'the console reads the generated ConfigMap');
     const images = objs.filter(o => o.kind === 'Deployment').map(d => d.spec.template.spec.containers[0].image);

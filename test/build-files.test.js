@@ -61,8 +61,8 @@ test('Dependabot pull requests can reach main on their own', () => {
   assert.equal(bot.match(/default-days: 7/g)?.length, 2, 'both ecosystems wait 7 days');
   // The files the prepare job accepts: what Dependabot changes, and what changelog.mjs deps writes.
   const allowed = new RegExp(`^(?:${deps.match(/grep -vxE '([^']+)'/)[1]})$`);
-  for (const f of ['Dockerfile', '.github/workflows/ci.yml', 'package.json', 'CHANGELOG.md', 'docs/changelog.html']) assert.ok(allowed.test(f), f);
-  for (const f of ['src/portal/server.js', 'src/ui/index.html', '.github/scripts/changelog.mjs', '.github/dependabot.yml', 'Dockerfile.bak']) assert.ok(!allowed.test(f), f);
+  for (const f of ['Dockerfile', '.github/workflows/ci.yml', 'package.json', 'CHANGELOG.md', 'docs/changelog.html', 'deploy/upgrade.json']) assert.ok(allowed.test(f), f);
+  for (const f of ['src/portal/server.js', 'src/ui/index.html', '.github/scripts/changelog.mjs', '.github/dependabot.yml', 'Dockerfile.bak', 'deploy/hosted.yaml']) assert.ok(!allowed.test(f), f);
   // CI checks the version on the run dependencies.yml starts on the branch, against main.
   assert.ok(deps.includes('gh workflow run ci.yml --repo "$REPO" --ref "$BRANCH"'));
   assert.ok(ci.includes("github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main'") && ci.includes("github.base_ref || 'main'"));
