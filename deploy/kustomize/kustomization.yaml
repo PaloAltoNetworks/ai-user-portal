@@ -10,6 +10,7 @@
 #       literals:
 #         - AIUP_PUBLIC_ORIGIN=https://admin.example.com
 #         - AIUP_BASE_PATH=
+#         - AIUP_PORTAL_PUBLIC_URL=https://admin.example.com/portal
 #
 # kustomize adds a hash of the values to the ConfigMap's name, so the console restarts when they change.
 # The permissions file (ai-user-portal-rbac.yaml) is not part of this base: whoever owns RBAC applies it.
@@ -23,3 +24,4 @@ configMapGenerator:
     literals:
       - AIUP_PUBLIC_ORIGIN=https://admin.example.com
       - AIUP_BASE_PATH=
+      - AIUP_PORTAL_PUBLIC_URL=

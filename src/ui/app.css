@@ -328,6 +328,7 @@ a.btn[aria-disabled="true"] { pointer-events: none; }
 .input.warn { border-color: var(--warning); }
 .input.warn:focus { border-color: var(--warning); box-shadow: 0 0 0 3px var(--warning-soft); }
 .input:disabled { background: var(--raised); color: var(--muted); border-color: var(--line-2); cursor: not-allowed; }
+.input[readonly] { background: var(--raised); }
 .input.mono { font-family: var(--font-mono); font-size: 13px; }
 .input-wrap { position: relative; min-width: 0; }
 .input-wrap .input { padding-right: 40px; }

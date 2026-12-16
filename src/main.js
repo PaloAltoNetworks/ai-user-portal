@@ -11,7 +11,7 @@ import pkg from '../package.json' with { type: 'json' };
 import { createApp } from './portal/server.js';
 import { createAdminConsole, DOCS_BASE, writeLaunchPage } from './console/admin.js';
 import { up, down, parseHeadlessArgs, Usage } from './console/headless.js';
-import { defaultConfigPath, moveOldConfig } from './console/config.js';
+import { defaultConfigPath, moveOldConfig, installPortalAddress } from './console/config.js';
 import { createConfigRuntime } from './portal/portal-runtime.js';
 import { CONFIG_KEYS } from './shared/portal-config.js';
 import { openKubeState, STATE_SECRET } from './console/console-state.js';
@@ -44,6 +44,8 @@ Usage:
                         Publish writes the user portal's settings to the Secret aiup-portal-config
                         (AIUP_PORTAL_SECRET) and checks the portal at http://aiup-portal
                         (AIUP_PORTAL_SERVICE_URL), its address inside the cluster.
+                        AIUP_PORTAL_PUBLIC_URL, when set, is where people open the user portal,
+                        such as https://tools.example.com/portal: setup uses it and does not ask.
 
   ai-user-portal up --creds FILE --gateway URL [--yes] [options]
       Set up without a browser: the admin console's steps, from this terminal.
@@ -161,6 +163,9 @@ async function admin(args) {
   if (!o.publicOrigin !== !proxySecret) die('Running behind a proxy needs both --public-origin and AIUP_PROXY_SECRET.', 2);
   const proxy = o.publicOrigin ? { secret: proxySecret, origin: o.publicOrigin } : null;
   delete process.env.AIUP_PROXY_SECRET;
+  // Where people open the user portal, when the install says so. A value the portal would refuse stops the console here.
+  let portalUrl;
+  try { portalUrl = installPortalAddress(process.env.AIUP_PORTAL_PUBLIC_URL, { proxy: !!proxy }); } catch (err) { die(err.message, 2); }
   // Hosted: the setup lives in a sealed Secret. It holds the console's strongest credentials, so the console runs only
   // behind a proxy that signs people in, and a missing Secret, key or permission stops it here, never falling back to a file.
   let store = null, portal = null;
@@ -181,7 +186,7 @@ async function admin(args) {
   }
   let server, port;
   for (const p of o.port ? [o.port] : Array.from({ length: 100 }, (_, i) => 4100 + i)) {
-    try { server = createAdminConsole({ configPath, store, portal, port: p, token, basePath: o.basePath, proxy, docsBase: DOCS_BASE, startCommand }); } catch (err) { die(err.message); }
+    try { server = createAdminConsole({ configPath, store, portal, port: p, token, basePath: o.basePath, proxy, portalUrl, docsBase: DOCS_BASE, startCommand }); } catch (err) { die(err.message); }
     // Hosted, the proxy runs in another pod, so the console listens on every address; the proxy secret is the gate.
     const err = await listen(server, p, o.hosted ? undefined : '127.0.0.1');
     if (!err) { port = p; break; }

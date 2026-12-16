@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.33.0 · 16 December 2026
+
+A hosted install can say where the user portal is, so nobody types it in the console.
+
+- **`AIUP_PORTAL_PUBLIC_URL` in the ConfigMap `aiup-install`.** Set it beside `AIUP_PUBLIC_ORIGIN`, such as `https://tools.example.com/portal`, and it is the user portal's address. Setup's Sign-in step shows it read-only, marked as set by the install, and Demo's **Use for sign-in** and Publish use it without asking. An address saved before gives way to it when the console starts, and the demo client allows the new address.
+- **A wrong address stops the console.** It must start with `https://`, have no `?` or `#`, and keep to a plain path, as on the Sign-in step. Otherwise the console does not start and says why.
+- **Empty means as before.** The release files ship the key empty, so existing installs keep asking for the address on the Sign-in step.
+
 ## 1.32.1 · 16 December 2026
 
 A hosted console no longer saves an address the portal refuses.

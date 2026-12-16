@@ -142,4 +142,6 @@ test('behind a proxy, no page offers what the server refuses there, and the port
   assert.match(demo, /'api\/demo\/sign-in', \{ use: true, \.\.\.\(askAddress && \{ publicUrl: address\.trim\(\) \}\) \}/);
   // Setup: with a demo provider at an address, Sign-in offers it.
   assert.match(read('../src/ui/setup.html'), /setup\.demoAtUrl \? <DemoSignIn url=\{setup\.demoAtUrl\}/);
+  // Setup: an address the install declares is shown read-only, with where it comes from.
+  assert.match(read('../src/ui/setup.html'), /\{pv\.fixed\s+\? <Field label="User portal address" help="Set by the install, in AIUP_PORTAL_PUBLIC_URL\.">\s+<Input value=\{pv\.publicUrl\} readOnly \/>/);
 });

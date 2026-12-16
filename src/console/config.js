@@ -225,6 +225,15 @@ export function portalAddress(v, label, example) {
   return u.origin + base;
 }
 
+// The user portal's address as the install declares it (AIUP_PORTAL_PUBLIC_URL), or '' when it is empty. Behind a
+// proxy no user portal runs next to the console, so a loopback address is refused there.
+export function installPortalAddress(v, { proxy = false } = {}) {
+  if (!String(v ?? '').trim()) return '';
+  const a = portalAddress(v, 'AIUP_PORTAL_PUBLIC_URL', 'https://tools.example.com');
+  if (proxy && isLocalHost(new URL(a).hostname)) fail(`AIUP_PORTAL_PUBLIC_URL is ${a}, but no user portal runs next to a console behind a proxy. Set it to the address people open, such as https://tools.example.com/portal.`);
+  return a;
+}
+
 export const isEmail = v => typeof v === 'string' && /^[^\s@'"<>,;]+@[^\s@'"<>,;]+\.[^\s@'"<>,;]+$/.test(v) && v.length <= 254;
 export const isUserId = v => typeof v === 'string' && /^[^\s'"]{1,200}$/.test(v);
 
