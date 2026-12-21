@@ -50,6 +50,13 @@
 <main class="wrap changelog">
 <h1>Changelog</h1>
 <p class="lead">What changed in each release, newest first. To update, run the install command again.</p>
+<article class="rel" id="v1-34-1">
+<div class="when"><a href="#v1-34-1">1.34.1</a><span>21 December 2026</span></div>
+<div class="notes">
+<p>The container image rebuilt with BusyBox's security fixes. The apps are as in 1.34.0.</p>
+<ul><li><strong>busybox</strong> from 1.37.0-r32 to 1.37.0-r35, fixing CVE-2026-124747, CVE-2026-38753, CVE-2026-38754, CVE-2026-38755 and CVE-2025-60876. The image's <code>apk upgrade</code> takes it from Alpine 3.24; the base images are unchanged.</li><li><strong>Unattended upgrade.</strong> Only the image changes: the install and permissions files, settings and the console's setup are as in 1.34.0.</li></ul>
+</div>
+</article>
 <article class="rel" id="v1-34-0">
 <div class="when"><a href="#v1-34-0">1.34.0</a><span>16 December 2026</span></div>
 <div class="notes">

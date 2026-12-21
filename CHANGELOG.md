@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.34.1 · 21 December 2026
+
+The container image rebuilt with BusyBox's security fixes. The apps are as in 1.34.0.
+
+- **busybox** from 1.37.0-r32 to 1.37.0-r35, fixing CVE-2026-124747, CVE-2026-38753, CVE-2026-38754, CVE-2026-38755 and CVE-2025-60876. The image's `apk upgrade` takes it from Alpine 3.24; the base images are unchanged.
+- **Unattended upgrade.** Only the image changes: the install and permissions files, settings and the console's setup are as in 1.34.0.
+
 ## 1.34.0 · 16 December 2026
 
 A hosted install can be upgraded by your pipeline without a person, and stops safely when it can't.
