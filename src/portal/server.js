@@ -51,6 +51,8 @@ export function tokenGaps(token, { orgs = [], email } = {}) {
   else if (mail && email && mail !== email) missing.push('Its email_id is not your email address.');
   return missing;
 }
+// AI Gateway's sentence from an error answer, without its product prefix and error code.
+const gatewaySaid = j => String(j?.error?.message || j?.message || '').replace(/^\S+ Error:\s*/, '').replace(/\s*Error Code: \w+\.?\s*$/, '').trim();
 // Whether AI Gateway takes a token: a models list with it, and AI Gateway's own reason when it refuses.
 export async function tokenVerdict(gatewayUrl, token) {
   let r, j;
@@ -59,8 +61,7 @@ export async function tokenVerdict(gatewayUrl, token) {
     j = await r.json().catch(() => null);
   } catch { return { ok: null, text: 'Could not reach AI Gateway to try this token.' }; }
   if (r.ok) return { ok: true, text: 'AI Gateway accepts this token.' };
-  // AI Gateway's sentence, without its product prefix and error code.
-  const said = String(j?.error?.message || j?.message || '').replace(/^\S+ Error:\s*/, '').replace(/\s*Error Code: \w+\.?\s*$/, '').trim();
+  const said = gatewaySaid(j);
   if (/no matching key/i.test(said)) return { ok: false, code: 'unknown_key', text: 'AI Gateway does not have the key this token was signed with. Ask your admin to update JWT in the admin console.' };
   if (/expired/i.test(said)) return { ok: false, code: 'expired', text: 'This token has expired. Get a new one.' };
   if (/no valid scopes/i.test(said)) return { ok: false, code: 'scope', text: 'AI Gateway found no scope it accepts in this token. Ask your admin.' };
@@ -393,15 +394,19 @@ export function createApp(env = process.env, opts = {}) {
   // (login_required and the like), it is asked once more with one. The callback keeps the token in the token
   // cookie and sends the browser back to /?token=ready, and the page fetches it with POST /api/token. The portal
   // never makes or signs a token: the provider does, and AI Gateway checks it against the provider's keys,
-  // which the admin console copied there. Every outcome but ready redirects to /?token=<outcome>.
+  // which the admin console copied there. Every outcome but ready redirects to /?token=<outcome>. The page that
+  // asked (from=start or from=keys) is where the person lands again, so a token shows where it was wanted.
   const SILENT_REFUSED = new Set(['login_required', 'interaction_required', 'consent_required', 'account_selection_required']);
   const tokenScopes = () => [...new Set(`${cfg.oidc.scopes} ${cfg.jwt.scopes}`.split(' ').filter(Boolean))].join(' ');
+  const TOKEN_PAGES = new Set(['start', 'keys']);
+  const tokenPage = v => (TOKEN_PAGES.has(v) ? v : 'keys');
   async function tokenStart(req, res, url) {
     const status = sessionStatus(req);
     if (status.state !== 'active') return redirect(res, '/auth/login');
-    if (!cfg.jwt) return redirect(res, '/?token=off');
+    const from = tokenPage(url.searchParams.get('from'));
+    if (!cfg.jwt) return redirect(res, `/?token=off#${from}`);
     const again = url.searchParams.get('again') === '1';
-    return beginTx(req, res, { tx: { purpose: 'token', again }, scope: tokenScopes(),
+    return beginTx(req, res, { tx: { purpose: 'token', again, from }, scope: tokenScopes(),
       params: { ...(!again && { prompt: 'none' }), login_hint: status.value.email } });
   }
   const tokenOutcome = { provider_unavailable: 'unavailable', tx_expired: 'tx_expired' };
@@ -409,10 +414,11 @@ export function createApp(env = process.env, opts = {}) {
     const status = sessionStatus(req);
     if (status.state !== 'active') return redirect(res, '/?auth=expired');
     const email = status.value.email;
-    const done = (outcome, reason) => { console.error(`token outcome=${outcome} actor=${email} reason=${reason}`); redirect(res, `/?token=${outcome}#keys`); };
+    const from = tokenPage(t.from);
+    const done = (outcome, reason) => { console.error(`token outcome=${outcome} actor=${email} reason=${reason}`); redirect(res, `/?token=${outcome}#${from}`); };
     const said = url.searchParams.get('error');
     if (said) {
-      if (!t.again && SILENT_REFUSED.has(said)) return redirect(res, '/auth/token?again=1');
+      if (!t.again && SILENT_REFUSED.has(said)) return redirect(res, `/auth/token?again=1&from=${from}`);
       return done(said === 'invalid_scope' ? 'scope' : said === 'access_denied' ? 'denied' : 'provider_error', `provider said ${said.slice(0, 60)}`);
     }
     let got;
@@ -424,7 +430,7 @@ export function createApp(env = process.env, opts = {}) {
     if (String(got.c[cfg.oidc.emailClaim] || '').toLowerCase() !== email) return done('other_account', 'the provider signed in someone else');
     if (got.accessToken.split('.').length !== 3) return done('not_jwt', 'the access token is not a JWT');
     if (!setTokenCookie(res, { token: got.accessToken, email, exp: Date.now() + 120_000 })) return done('too_long', 'the access token is longer than 15 KB');
-    redirect(res, '/?token=ready#keys');
+    redirect(res, `/?token=ready#${from}`);
   }
 
   // Exactly one outcome per callback; only this sign-in's cookie is cleared.
@@ -546,7 +552,7 @@ export function createApp(env = process.env, opts = {}) {
       try { return await tokenStart(req, res, url); } catch (err) {
         if (!(err instanceof SignInFailed)) console.error(err);
         console.error(`token outcome=${tokenOutcome[err.outcome] || 'failed'} reason=${err.message}`);
-        return redirect(res, `/?token=${tokenOutcome[err.outcome] || 'failed'}#keys`);
+        return redirect(res, `/?token=${tokenOutcome[err.outcome] || 'failed'}#${tokenPage(url.searchParams.get('from'))}`);
       }
     }
     if (p === '/auth/login' || p === '/auth/callback') {
@@ -569,22 +575,25 @@ export function createApp(env = process.env, opts = {}) {
 
     // The portal never changes anything in Strata Cloud Manager, so the API takes GET only, plus POST to show
     // a key's value (a user key once, a service key handed to the person as often as they need it), to pick
-    // up the token the SSO provider just gave them, and to run stateless /v1/decisions guidance and routing.
+    // up the token the SSO provider just gave them, to send one request through AI Gateway with the token or
+    // key they give, and to run stateless /v1/decisions guidance and routing.
     const reveal = req.method === 'POST' && match(p, /^\/api\/w\/([^/]+)\/(keys|service-keys)\/([A-Za-z0-9_-]{1,128})\/reveal$/);
     const pickUp = req.method === 'POST' && p === TOKEN_PATH;
+    const attempt = req.method === 'POST' && match(p, /^\/api\/w\/([^/]+)\/try$/);
     const guide = req.method === 'POST' && match(p, /^\/api\/w\/([^/]+)\/guide$/);
     const assist = req.method === 'POST' && p === '/api/assistant/route';
-    if (req.method !== 'GET' && !reveal && !pickUp && !guide && !assist) return json(res, 405, { error: 'The portal is read-only', code: 'READ_ONLY' });
+    if (req.method !== 'GET' && !reveal && !pickUp && !attempt && !guide && !assist) return json(res, 405, { error: 'The portal is read-only', code: 'READ_ONLY' });
     const status = sessionStatus(req);
     if (status.state !== 'active') return json(res, 401, { error: 'Sign in to continue', code: 'SIGNED_OUT', reason: status.state });
     const session = status.value;
     touchSession(res, session);
-    // A key value, token, or stateless decision request is accepted only from this portal's origin.
-    if (reveal || pickUp || guide || assist) {
+    // A key value, token, request to try, or stateless decision request is accepted only from this portal's origin.
+    if (reveal || pickUp || attempt || guide || assist) {
       const site = req.headers['sec-fetch-site'];
       if (req.headers.origin !== new URL(cfg.publicUrl).origin || (site && site !== 'same-origin')) return json(res, 403, { error: 'Open this from the portal', code: 'CROSS_SITE' });
       if (reveal) return revealApi(res, session, ...reveal);
       if (pickUp) return tokenApi(req, res, session);
+      if (attempt) return tryApi(req, res, session, attempt[0]);
       if (guide) return guideApi(req, res, session, guide[0]);
       return assistantRouteApi(req, res, session);
     }
@@ -658,6 +667,49 @@ export function createApp(env = process.env, opts = {}) {
       workspace: slug ? user.workspaces.find(w => w.slug === slug)?.name || slug : null,
       missing, gateway,
     }));
+  }
+
+  /* One chat request through AI Gateway with the token or key the person gives, so Getting started can show the
+     answer as it comes back. It goes to this portal's AI Gateway address and nowhere else, changes nothing in
+     Strata Cloud Manager, and the token or key is neither kept nor logged. */
+  const CREDENTIAL = /^[\x21-\x7e]{1,16384}$/;
+  async function tryApi(req, res, session, wsId) {
+    const body = await readJsonBody(req, 32 * 1024);
+    const credential = typeof body.credential === 'string' ? body.credential.trim() : '';
+    const model = typeof body.model === 'string' ? body.model.trim() : '';
+    if (!credential) return json(res, 400, { error: 'Add your token or API key first.', code: 'BAD_REQUEST' });
+    if (!CREDENTIAL.test(credential)) return json(res, 400, { error: 'That is not a token or key. Paste only its value.', code: 'BAD_REQUEST' });
+    if (!model || model.length > 200) return json(res, 400, { error: 'Choose a model first.', code: 'BAD_REQUEST' });
+    const user = await loadUser(session);
+    const ws = user.workspaces.find(w => w.id === wsId);
+    if (!ws) return json(res, 404, { error: 'Not found', code: 'NOT_FOUND' });
+    const log = (outcome, extra) => audit('try', { outcome, actor: session.email, ws: ws.id, ...extra });
+    // A token that names no workspace, for someone in several, needs the one to use.
+    const claims = credential.split('.').length === 3 ? claimsOf(credential) : null;
+    const headers = { authorization: `Bearer ${credential}`, 'content-type': 'application/json',
+      ...(claims && !claims.workspace_slug && user.workspaces.length > 1 && { 'x-portkey-workspace': ws.slug }) };
+    const started = Date.now();
+    let r, text;
+    try {
+      r = await fetch(`${cfg.userUi.gatewayUrl}/chat/completions`, { method: 'POST', headers, redirect: 'error', signal: AbortSignal.timeout(60_000),
+        body: JSON.stringify({ model, messages: [{ role: 'user', content: 'Hello' }] }) });
+      text = (await r.text()).slice(0, 64 * 1024);
+    } catch (err) {
+      log('unreachable');
+      return json(res, 502, { error: err.name === 'TimeoutError' ? 'AI Gateway did not answer in 60 seconds.' : 'Could not reach AI Gateway.', code: 'GATEWAY_UNREACHABLE' });
+    }
+    const ms = Date.now() - started;
+    let j = null; try { j = JSON.parse(text); } catch { /* not JSON: shown as it is */ }
+    const reply = j?.choices?.[0]?.message?.content;
+    log(r.ok ? 'ok' : 'refused', { status: r.status, ms });
+    res.setHeader('cache-control', 'no-store');
+    return json(res, 200, {
+      ok: r.ok, status: r.status, ms,
+      model: typeof j?.model === 'string' ? j.model.slice(0, 200) : model,
+      reply: typeof reply === 'string' ? reply.slice(0, 4000) : null,
+      error: r.ok ? null : gatewaySaid(j).slice(0, 300) || `HTTP ${r.status}`,
+      raw: (j ? JSON.stringify(j, null, 2) : text).slice(0, 20_000),
+    });
   }
 
   /* Stateless /v1/decisions helpers: guided model & workspace selection, and assistant question routing.

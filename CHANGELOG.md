@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.35.0 · 22 December 2026
+
+Getting started gives you the token on that page, and sends the request for you.
+
+- **Get a token stays on Getting started.** It used to open the Token page, where you clicked Get a token again. Now one click goes to your company sign-in and comes back to Getting started with the token in step 1: its value, when it expires and whether AI Gateway takes it. Where tokens are on and a key came first, step 1 also offers **Get a token** next to **View keys**. The Token page works as before, and a token asked for there comes back there.
+- **Send request, always there.** Step 2 has a button that sends the request shown above through AI Gateway and prints what came back: the status, how long it took, the model's answer and the raw response. It goes with your token once you have one. Without one, paste an API key, which goes to AI Gateway for that request and is not kept or logged. You can choose another model from the catalog first. A request that works also ticks off "Check for your request".
+- **The workspace is in the request.** For a token that names no workspace, the request on Getting started now carries the `x-portkey-workspace` header the Token page already showed, when you are in more than one workspace.
+- **Unattended upgrade.** Only the app changes: the install and permissions files, settings and the console's setup are as in 1.34.1.
+
 ## 1.34.1 · 21 December 2026
 
 The container image rebuilt with BusyBox's security fixes. The apps are as in 1.34.0.
