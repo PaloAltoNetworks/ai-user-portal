@@ -18,6 +18,15 @@
   .req-done { display: inline-flex; align-items: center; gap: var(--space-2); color: var(--ink); }
   .req-done svg { color: var(--success); }
   .req-note { color: var(--muted); }
+  .step-body > .try, .step-body > .stack { align-self: stretch; }
+  .try { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
+  .try-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); }
+  .try-result { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; padding-top: var(--space-3); border-top: 1px solid var(--line); }
+  .try-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+  .try-meta { color: var(--muted); font-size: 13px; line-height: 18px; overflow-wrap: anywhere; }
+  .try-reply { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink); }
+  .try-raw summary { width: fit-content; margin-bottom: var(--space-2); color: var(--accent); font-size: var(--text-sm); cursor: pointer; }
+  .try-raw summary:hover { color: var(--accent-hover); text-decoration: underline; }
 
   /* Overview */
   .chart-card .card-body { padding-top: var(--space-3); }
@@ -178,12 +187,68 @@ const AssistantRouter = ({ ws, me }) => {
 /* ── Getting started ────────────────────────────────────────────────────── */
 const POLL_MS = 5000, POLL_TRIES = 36;   // 3 minutes
 
+const fmtMs = ms => (ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(1)} s`);
+
+// The request, sent for real through AI Gateway, and what came back. It goes with the token from step 1, or with an
+// API key pasted here, which the portal passes on for this one request and does not keep.
+const TryRequest = ({ ws, config, model, models, setModel, token, sent }) => {
+  const [key, setKey] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [out, setOut] = useState(null);   // { res } | { error }
+  const credential = token || key.trim();
+  const ready = !!credential && !!model && !busy;
+  const send = async () => {
+    if (!ready) return;
+    setBusy(true); setOut(null);
+    try {
+      const res = await postJson(`api/w/${ws.id}/try`, { credential, model });
+      setOut({ res });
+      if (res.ok) sent();
+    } catch (err) { setOut({ error: err.message }); }
+    setBusy(false);
+  };
+  const r = out?.res;
+  return (
+    <div className="try">
+      {!token && (
+        <Field label={config.jwt ? 'Or paste an API key' : 'Your API key'} help="Sent to AI Gateway for this request only. The portal does not keep it.">
+          <PasswordInput value={key} onChange={setKey} onEnter={send} placeholder="Paste your API key" width={420} />
+        </Field>
+      )}
+      <div className="try-row">
+        <Button variant="primary" loading={busy} disabled={!credential || !model} onClick={send}>{busy ? 'Sending' : 'Send request'}</Button>
+        {models.length > 1 && (
+          <Dropdown label="Model" trigger={p => <MenuButton {...p}>{model}</MenuButton>}
+            items={models.map(m => ({ key: m.id, label: m.id, selected: m.id === model, onSelect: () => setModel(m.id) }))} />
+        )}
+        {token && <span className="req-note">Sends with your token.</span>}
+        {!models.length && <span className="req-note">{`No models in ${ws.name} yet. Ask your admin to add one.`}</span>}
+      </div>
+      <div aria-live="polite">
+        {out?.error && <Alert tone="danger">{out.error}</Alert>}
+        {r && (
+          <div className="try-result">
+            <div className="try-head">
+              <Tag tone={r.ok ? 'success' : 'danger'}>{r.status}</Tag>
+              <span className="try-meta">{fmtMs(r.ms)}{r.model ? ` · ${r.model}` : ''}</span>
+            </div>
+            {r.ok ? <div className="try-reply">{r.reply ?? 'The model sent no text.'}</div> : <Alert tone="danger">{r.error}</Alert>}
+            <details className="try-raw"><summary>Raw response</summary><CodeBlock code={r.raw} maxHeight={260} /></details>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
+
 const GetStartedPage = ({ ws, me }) => {
   const { config } = me;
   const keys = useApi(`api/w/${ws.id}/keys`);
   const catalog = useApi(`api/w/${ws.id}/catalog`);
   const overview = useApi(`api/w/${ws.id}/overview`);   // a returning person sees step 2 done
+  const tk = useToken('start');
   const [req, setReq] = useState('idle');   // idle | listening | done | timeout
+  const [chosen, setChosen] = useState(null);
 
   // Poll my usage until a first request shows up in the logs.
   useEffect(() => {
@@ -200,29 +265,39 @@ const GetStartedPage = ({ ws, me }) => {
   const keyCount = keys.data?.length || 0;
   const hasKey = keyCount > 0;
   const seen = req === 'done' || overview.data?.requests > 0;
-  const model = catalog.data?.models[0]?.id || '@provider/model';
+  const models = catalog.data?.models || [];
+  const model = models.find(m => m.id === chosen)?.id || models[0]?.id;   // none until the catalog is here
   // With JWT on, a token from the person's company sign-in does what a key does. JWT first: the token leads.
+  // Once they have one, the request goes with it, and the page sends it for them.
   const first = config.jwtFirst;
-  const cred = first ? 'YOUR_TOKEN' : hasKey || !config.jwt ? 'YOUR_API_KEY' : 'YOUR_TOKEN';
+  const usable = tk.t && !tk.expired ? tk.t.token : null;
+  const cred = usable || first ? 'YOUR_TOKEN' : hasKey || !config.jwt ? 'YOUR_API_KEY' : 'YOUR_TOKEN';
+  const pick = me.workspaces.length > 1 && cred === 'YOUR_TOKEN' && !tk.t?.workspace ? `\n  -H "x-portkey-workspace: ${ws.slug}" \\` : '';
   const curl = `curl ${config.gatewayUrl}/chat/completions \\
-  -H "Authorization: Bearer ${cred}" \\
+  -H "Authorization: Bearer ${cred}" \\${pick}
   -H "Content-Type: application/json" \\
   -d '{
-    "model": "${model}",
+    "model": "${model || '@provider/model'}",
     "messages": [{ "role": "user", "content": "Hello" }]
   }'`;
 
+  // The token arrives on this page: the button goes to the sign-in provider and comes back here with it.
+  const notice = tk.notice && <Alert tone="warning">{tk.notice}</Alert>;
+  const tokenStep = { title: 'Get a token', state: usable ? 'done' : 'current',
+    text: tk.t ? undefined : 'It comes from your company sign-in and lasts about an hour.',
+    body: <>
+      {notice}
+      {tk.t && <TokenDetails tk={tk} me={me} />}
+      <Button size="sm" variant={usable ? 'secondary' : 'primary'} loading={tk.going} onClick={tk.get}>{tk.t ? 'Get a new token' : 'Get a token'}</Button>
+    </> };
   const keyStep = { title: 'Get an API key' };
-  const tokenStep = heldToken
-    ? { title: 'Get a token', state: 'done', text: 'You have a token from your company sign-in.', body: <Button size="sm" href="#keys">View token</Button> }
-    : { title: 'Get a token', state: 'current', text: 'It comes from your company sign-in and lasts about an hour.',
-        body: <Button size="sm" variant="primary" href="#keys">Get a token</Button> };
-  if (first) Object.assign(keyStep, tokenStep);
+  if (first || (config.jwt && tk.t)) Object.assign(keyStep, tokenStep);
   else if (keys.error) Object.assign(keyStep, { state: 'current', text: `Could not load your keys. ${keys.error.message}`,
     body: <Button size="sm" onClick={keys.reload}>Try again</Button> });
   else if (keys.data === undefined) Object.assign(keyStep, { state: 'todo', body: <Skeleton h={16} w={260} /> });
   else if (hasKey) Object.assign(keyStep, { state: 'done', text: `You have ${plural(keyCount, 'key')} in ${ws.name}.`,
-    body: <Button size="sm" href="#keys">View keys</Button> });
+    body: <>{notice}<div className="req-row"><Button size="sm" href="#keys">View keys</Button>
+      {config.jwt && <Button size="sm" loading={tk.going} onClick={tk.get}>Get a token</Button>}</div></> });
   else if (config.jwt) Object.assign(keyStep, tokenStep);
   else Object.assign(keyStep, { state: 'current',
     text: `You have no key in ${ws.name} yet. Ask your admin for one.` });
@@ -248,8 +323,12 @@ const GetStartedPage = ({ ws, me }) => {
         actions={config.docsUrl && <ArrowLink href={config.docsUrl} external>Developer docs</ArrowLink>} />
       <Steps items={[
         keyStep,
-        { title: 'Send a request', state: seen ? 'done' : first ? 'current' : keys.data === undefined && !keys.error ? 'todo' : hasKey || config.jwt ? 'current' : 'locked',
-          body: <><Terminal nowrap highlight={[cred]}>{curl}</Terminal>{requestRow}</> },
+        { title: 'Send a request', state: seen ? 'done' : 'current',
+          body: <>
+            <Terminal nowrap highlight={[cred]}>{curl}</Terminal>
+            <TryRequest ws={ws} config={config} model={model} models={models} setModel={setChosen} token={usable} sent={() => setReq('done')} />
+            {requestRow}
+          </> },
       ]} />
       <AssistantRouter ws={ws} me={me} />
     </div>
@@ -421,7 +500,8 @@ const ServiceKeys = ({ ws }) => {
 /* ── Token: an access token from the person's company sign-in, in place of an API key ── */
 // /auth/token asks the sign-in provider for one and comes back to /?token=ready, and the page picks it up once
 // with POST /api/token. It lives in this page only: a reload or sign-out forgets it, and Get a new token gets
-// another. Other ?token= values say why there is none.
+// another. Other ?token= values say why there is none. The request says which page it is from, and the provider
+// sends the person back to that one, so the token shows where it was wanted.
 const TOKEN_NOTICES = {
   scope: 'Your sign-in provider does not hand out tokens for AI Gateway yet. Ask your admin.',
   denied: 'Your sign-in provider did not give you a token. Ask your admin for access.',
@@ -441,6 +521,7 @@ let heldToken = null, tokenArrived = (() => {
   window.history.replaceState(null, '', window.location.pathname + (q.toString() ? `?${q}` : '') + window.location.hash);
   return t;
 })();
+let tokenNotice = tokenArrived && tokenArrived !== 'ready' ? TOKEN_NOTICES[tokenArrived] || TOKEN_NOTICES.failed : null;
 const timeOf = v => new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' }).format(new Date(v));
 const useNow = ms => {
   const [now, setNow] = useState(Date.now());
@@ -449,13 +530,14 @@ const useNow = ms => {
 };
 const untilText = (at, now) => { const m = Math.round((at - now) / 60_000); return m < 60 ? `in ${plural(Math.max(m, 1), 'minute')}` : `in ${plural(Math.round(m / 60), 'hour')}`; };
 
-// lead: JWT first, where the token is the page itself, so its button sits in the page header.
-const TokenSection = ({ ws, me, lead }) => {
+// The token and where it stands, for whichever page asks for it. from: that page ('start' or 'keys').
+const useToken = from => {
   const [t, setT] = useState(heldToken);   // { token, expiresAt, workspace, missing, gateway }
   const [going, setGoing] = useState(tokenArrived === 'ready');
-  const [notice, setNotice] = useState(tokenArrived && tokenArrived !== 'ready' ? TOKEN_NOTICES[tokenArrived] || TOKEN_NOTICES.failed : null);
+  const [notice, setNotice] = useState(tokenNotice);
   const now = useNow(30_000);
   useEffect(() => {
+    tokenNotice = null;
     if (tokenArrived !== 'ready') return;
     tokenArrived = null;
     fetch('api/token', { method: 'POST' }).then(async r => {
@@ -470,8 +552,39 @@ const TokenSection = ({ ws, me, lead }) => {
     window.addEventListener('pageshow', back);
     return () => window.removeEventListener('pageshow', back);
   }, []);
-  const get = () => { setGoing(true); setNotice(null); window.location.href = 'auth/token'; };
-  const expired = t?.expiresAt && t.expiresAt <= now;
+  const get = () => { setGoing(true); setNotice(null); window.location.href = `auth/token?from=${from}`; };
+  return { t, going, notice, now, expired: !!(t?.expiresAt && t.expiresAt <= now), get };
+};
+
+// The token itself, when it runs out, and whether AI Gateway takes it.
+const TokenDetails = ({ tk, me }) => {
+  const { t, expired, now } = tk;
+  return (
+    <div className="stack">
+      <div className="stack tight">
+        <CopyField className="token-field" value={t.token} aria-label="Your token" />
+        <div className="token-meta">
+          {expired ? <span className="past">Expired. Get a new token.</span> : t.expiresAt ? `Expires at ${timeOf(t.expiresAt)}, ${untilText(t.expiresAt, now)}.` : 'Its provider did not say when it expires.'}
+          {t.workspace ? ` Works in ${t.workspace} only.` : me.workspaces.length > 1 ? ' Works in every workspace you are in.' : ''}
+        </div>
+      </div>
+      {t.gateway.ok === true && !expired && <div className="token-ok"><Icon name="check-circle" />{t.gateway.text}</div>}
+      {t.gateway.ok === false && <Alert tone="danger">{t.gateway.text}</Alert>}
+      {t.gateway.ok == null && <div className="token-meta">{t.gateway.text}</div>}
+      {t.missing.length > 0 && (
+        <Alert tone="warning" title="Your sign-in provider's token needs changes">
+          <ul className="token-missing">{t.missing.map(m => <li key={m}>{m}</li>)}</ul>
+          <div className="alert-sub">Send this to your admin.</div>
+        </Alert>
+      )}
+    </div>
+  );
+};
+
+// lead: JWT first, where the token is the page itself, so its button sits in the page header.
+const TokenSection = ({ ws, me, lead }) => {
+  const tk = useToken('keys');
+  const { t, going, notice, expired, get } = tk;
   const header = me.workspaces.length > 1 && !t?.workspace ? `\n  -H "x-portkey-workspace: ${ws.slug}" \\` : '';
   const curl = `curl ${me.config.gatewayUrl}/chat/completions \\
   -H "Authorization: Bearer YOUR_TOKEN" \\${header}
@@ -482,22 +595,7 @@ const TokenSection = ({ ws, me, lead }) => {
       <div className="stack">
         {notice && <Alert tone="warning">{notice}</Alert>}
         {t && <>
-          <div className="stack tight">
-            <CopyField className="token-field" value={t.token} aria-label="Your token" />
-            <div className="token-meta">
-              {expired ? <span className="past">Expired. Get a new token.</span> : t.expiresAt ? `Expires at ${timeOf(t.expiresAt)}, ${untilText(t.expiresAt, now)}.` : 'Its provider did not say when it expires.'}
-              {t.workspace ? ` Works in ${t.workspace} only.` : me.workspaces.length > 1 ? ' Works in every workspace you are in.' : ''}
-            </div>
-          </div>
-          {t.gateway.ok === true && !expired && <div className="token-ok"><Icon name="check-circle" />{t.gateway.text}</div>}
-          {t.gateway.ok === false && <Alert tone="danger">{t.gateway.text}</Alert>}
-          {t.gateway.ok == null && <div className="token-meta">{t.gateway.text}</div>}
-          {t.missing.length > 0 && (
-            <Alert tone="warning" title="Your sign-in provider's token needs changes">
-              <ul className="token-missing">{t.missing.map(m => <li key={m}>{m}</li>)}</ul>
-              <div className="alert-sub">Send this to your admin.</div>
-            </Alert>
-          )}
+          <TokenDetails tk={tk} me={me} />
           <Terminal nowrap highlight={['YOUR_TOKEN']}>{curl}</Terminal>
         </>}
       </div>

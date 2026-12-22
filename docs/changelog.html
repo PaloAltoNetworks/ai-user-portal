@@ -50,6 +50,13 @@
 <main class="wrap changelog">
 <h1>Changelog</h1>
 <p class="lead">What changed in each release, newest first. To update, run the install command again.</p>
+<article class="rel" id="v1-35-0">
+<div class="when"><a href="#v1-35-0">1.35.0</a><span>22 December 2026</span></div>
+<div class="notes">
+<p>Getting started gives you the token on that page, and sends the request for you.</p>
+<ul><li><strong>Get a token stays on Getting started.</strong> It used to open the Token page, where you clicked Get a token again. Now one click goes to your company sign-in and comes back to Getting started with the token in step 1: its value, when it expires and whether AI Gateway takes it. Where tokens are on and a key came first, step 1 also offers <strong>Get a token</strong> next to <strong>View keys</strong>. The Token page works as before, and a token asked for there comes back there.</li><li><strong>Send request, always there.</strong> Step 2 has a button that sends the request shown above through AI Gateway and prints what came back: the status, how long it took, the model's answer and the raw response. It goes with your token once you have one. Without one, paste an API key, which goes to AI Gateway for that request and is not kept or logged. You can choose another model from the catalog first. A request that works also ticks off &quot;Check for your request&quot;.</li><li><strong>The workspace is in the request.</strong> For a token that names no workspace, the request on Getting started now carries the <code>x-portkey-workspace</code> header the Token page already showed, when you are in more than one workspace.</li><li><strong>Unattended upgrade.</strong> Only the app changes: the install and permissions files, settings and the console's setup are as in 1.34.1.</li></ul>
+</div>
+</article>
 <article class="rel" id="v1-34-1">
 <div class="when"><a href="#v1-34-1">1.34.1</a><span>21 December 2026</span></div>
 <div class="notes">
