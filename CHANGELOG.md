@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.35.1 · 24 December 2026
+
+Newer base images for the container image.
+
+- **alpine** from 3.24 to 3.25.
+
 ## 1.35.0 · 22 December 2026
 
 Getting started gives you the token on that page, and sends the request for you.
